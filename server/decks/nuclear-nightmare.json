@@ -2,28 +2,18 @@
   "name": "Nuclear Nightmare",
   "impostorTitle": "IMPOSTOR",
   "innocentTitle": "UNSCHULDIG",
-  "innocentDefault": "Überlebe die Mission und finde heraus, wer der Impostor ist.",
-  "innocentChallengeChance": 0.6,
-  "impostorTasks": [
-    "Sabotiere die Mission, ohne erwischt zu werden. Niemand darf dich durchschauen.",
-    "Sorge dafür, dass {player} mindestens einmal stirbt, ohne dass es nach Absicht aussieht.",
-    "Lenke den Verdacht auf {player}. Wird am Ende {player} beschuldigt, hast du gewonnen.",
-    "Trenne die Gruppe: Lock mindestens zweimal jemanden allein in einen anderen Bereich.",
-    "Lass mindestens zweimal 'aus Versehen' etwas Wichtiges liegen oder verliere es.",
-    "Führe das Team mindestens einmal bewusst in die falsche Richtung.",
-    "Sei der hilfsbereiteste Spieler der Runde und sabotiere trotzdem einmal heimlich.",
-    "Behaupte mindestens einmal, du hättest {player} etwas Verdächtiges tun sehen."
-  ],
-  "innocentChallenges": [
-    "Du darfst die ganze Runde nur flüstern.",
-    "Geh immer als Letzter durch Türen.",
-    "Beende jeden zweiten Satz mit 'Kollege'.",
-    "Du hast Angst im Dunkeln: Bleib immer in der Nähe von {player}.",
-    "Behaupte einmal felsenfest, du wüsstest, wer der Impostor ist, auch wenn du es nicht weißt.",
-    "Du darfst niemandem direkt widersprechen.",
-    "Kommentiere alles, was du tust, wie ein Sportreporter.",
-    "Benimm dich mindestens einmal absichtlich verdächtig.",
-    "Du vertraust {player} blind. Verteidige {player}, egal was passiert.",
-    "Sag niemals das Wort 'Impostor'. Passiert es doch, seufzt du laut."
+  "impostorDefault": "Sabotiere die Gruppe, ohne aufzufliegen.",
+  "innocentDefault": "Überlebe und finde heraus, wer der Impostor ist.",
+  "effectChance": 0.6,
+  "effects": [
+    { "role": "impostor", "type": "buff", "text": "Einmal pro Runde darfst du jemanden bitten, dir zu folgen, und er muss mitkommen." },
+    { "role": "impostor", "type": "buff", "text": "Du darfst einmal 'Ich war's nicht' sagen, und niemand darf es anzweifeln." },
+    { "role": "impostor", "type": "debuff", "text": "Du darfst nicht als Erster einen Verdacht äußern." },
+    { "role": "impostor", "type": "debuff", "text": "Du musst die ganze Runde in der Nähe von {player} bleiben." },
+    { "role": "innocent", "type": "buff", "text": "Einmal pro Runde darfst du jemanden bitten, dir zu folgen, und er muss mitkommen." },
+    { "role": "innocent", "type": "buff", "text": "Wenn du stirbst, darfst du noch einen letzten Satz sagen." },
+    { "role": "innocent", "type": "debuff", "text": "Du darfst die ganze Runde nur flüstern." },
+    { "role": "innocent", "type": "debuff", "text": "Geh immer als Letzter durch Türen." },
+    { "role": "innocent", "type": "debuff", "text": "Du darfst niemandem direkt widersprechen." }
   ]
 }

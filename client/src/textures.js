@@ -166,9 +166,12 @@ export function makeCardFaceTexture(card) {
   if (isImpostor) drawTrefoil(ctx, W / 2, 285, 78, accent);
   else drawCheck(ctx, W / 2, 285, 64, accent);
 
-  ctx.fillStyle = '#6d5d48';
-  ctx.font = `600 26px ${SERIF}`;
-  ctx.fillText(card.label.toUpperCase().split('').join(' '), W / 2, 405);
+  // Buff = grün mit Plus, Debuff = rot mit Minus, ohne Effekt neutral
+  const effectColor = { buff: '#2e7d32', debuff: '#b3261e' }[card.effectType] ?? '#6d5d48';
+  const effectSign = { buff: '+  ', debuff: '−  ' }[card.effectType] ?? '';
+  ctx.fillStyle = effectColor;
+  ctx.font = `bold 28px ${SERIF}`;
+  ctx.fillText(effectSign + card.label.toUpperCase().split('').join(' '), W / 2, 405);
   ctx.fillRect(W / 2 - 90, 428, 180, 3);
 
   ctx.fillStyle = '#2a211a';

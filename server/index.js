@@ -2,13 +2,13 @@ import express from 'express';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { randomInt } from 'node:crypto';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { getDecks, saveDeck, createDeck, deleteDeck, DATA_DIR } from './decks.js';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
-const DECK_DIR = path.join(__dirname, 'decks');
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 
 const MAX_PLAYERS = 10;
@@ -16,28 +16,6 @@ const MAX_IMPOSTORS = 5;
 const HOST_HANDOFF_MS = 30_000;
 const EMPTY_ROOM_TTL_MS = 15 * 60_000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-
-// ---------------------------------------------------------------------------
-// Kartensets: jede JSON-Datei in server/decks ist ein Set. Sie werden bei jedem
-// Austeilen neu gelesen, damit Änderungen ohne Neustart greifen.
-// ---------------------------------------------------------------------------
-function getDecks() {
-  const decks = new Map();
-  for (const file of readdirSync(DECK_DIR)) {
-    if (!file.endsWith('.json')) continue;
-    const id = file.slice(0, -'.json'.length);
-    try {
-      const deck = JSON.parse(readFileSync(path.join(DECK_DIR, file), 'utf8'));
-      if (!Array.isArray(deck.impostorTasks) || deck.impostorTasks.length === 0) {
-        throw new Error('"impostorTasks" fehlt oder ist leer');
-      }
-      decks.set(id, { id, name: deck.name ?? id, ...deck });
-    } catch (err) {
-      console.error(`Kartenset ${file} konnte nicht gelesen werden: ${err.message}`);
-    }
-  }
-  return decks;
-}
 
 // ---------------------------------------------------------------------------
 // Zufall (kryptografisch, damit niemand Muster findet)
@@ -74,30 +52,30 @@ function drawPile(list) {
 }
 
 function buildCards(deck, impostors, participants) {
-  const drawTask = drawPile(deck.impostorTasks);
-  const challenges = deck.innocentChallenges ?? [];
-  const drawChallenge = drawPile(challenges);
-  const chance = deck.innocentChallengeChance ?? 0.5;
+  const draw = {
+    impostor: drawPile(deck.effects.filter((e) => e.role === 'impostor')),
+    innocent: drawPile(deck.effects.filter((e) => e.role === 'innocent')),
+  };
+  const hasEffects = {
+    impostor: deck.effects.some((e) => e.role === 'impostor'),
+    innocent: deck.effects.some((e) => e.role === 'innocent'),
+  };
 
   const cards = new Map();
   for (const self of participants) {
-    if (impostors.has(self)) {
-      cards.set(self, {
-        role: 'impostor',
-        title: deck.impostorTitle ?? 'IMPOSTOR',
-        label: 'Dein Auftrag',
-        text: fillPlaceholders(drawTask(), self, participants),
-      });
-      continue;
-    }
-    const withChallenge = challenges.length > 0 && randomInt(1000) < chance * 1000;
+    const role = impostors.has(self) ? 'impostor' : 'innocent';
+    const withEffect = hasEffects[role] && randomInt(1000) < deck.effectChance * 1000;
+    const effect = withEffect ? draw[role]() : null;
     cards.set(self, {
-      role: 'innocent',
-      title: deck.innocentTitle ?? 'UNSCHULDIG',
-      label: withChallenge ? 'Deine Challenge' : 'Dein Ziel',
-      text: withChallenge
-        ? fillPlaceholders(drawChallenge(), self, participants)
-        : deck.innocentDefault ?? 'Überlebe und finde den Impostor.',
+      role,
+      title: role === 'impostor' ? deck.impostorTitle : deck.innocentTitle,
+      effectType: effect?.type ?? null,
+      label: effect ? (effect.type === 'buff' ? 'Buff' : 'Debuff') : 'Dein Ziel',
+      text: effect
+        ? fillPlaceholders(effect.text, self, participants)
+        : role === 'impostor'
+          ? deck.impostorDefault
+          : deck.innocentDefault,
     });
   }
   return cards;
@@ -142,6 +120,10 @@ function broadcast(room) {
 function sendCard(room, player) {
   if (room.phase !== 'dealt' || !player.card) return;
   io.to(`${room.code}:${player.id}`).emit('card', { round: room.round, ...player.card });
+}
+
+function broadcastAll() {
+  for (const room of rooms.values()) broadcast(room);
 }
 
 function passHostIfNeeded(room) {
@@ -305,6 +287,66 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
+  // --- Karten-Editor (nur Host) --------------------------------------------
+  const hostOnly = (ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx || ctx.room.hostId !== ctx.player.id) {
+      reply({ error: 'Nur der Host kann Karten bearbeiten.' });
+      return null;
+    }
+    return { ...ctx, reply };
+  };
+
+  socket.on('deck:get', (payload, ack) => {
+    const ctx = hostOnly(ack);
+    if (!ctx) return;
+    const deck = getDecks().get(payload?.id);
+    ctx.reply(deck ? { ok: true, deck } : { error: 'Dieses Set gibt es nicht.' });
+  });
+
+  socket.on('deck:save', (payload, ack) => {
+    const ctx = hostOnly(ack);
+    if (!ctx) return;
+    if (!getDecks().has(payload?.id)) return ctx.reply({ error: 'Dieses Set gibt es nicht.' });
+    try {
+      const deck = saveDeck(payload.id, payload.deck);
+      broadcastAll();
+      ctx.reply({ ok: true, deck });
+    } catch (err) {
+      ctx.reply({ error: `Speichern fehlgeschlagen: ${err.message}` });
+    }
+  });
+
+  socket.on('deck:create', (payload, ack) => {
+    const ctx = hostOnly(ack);
+    if (!ctx) return;
+    try {
+      const deck = createDeck(payload?.name);
+      ctx.room.settings.deck = deck.id;
+      broadcastAll();
+      ctx.reply({ ok: true, deck });
+    } catch (err) {
+      ctx.reply({ error: err.message });
+    }
+  });
+
+  socket.on('deck:delete', (payload, ack) => {
+    const ctx = hostOnly(ack);
+    if (!ctx) return;
+    try {
+      deleteDeck(payload?.id);
+      const fallback = getDecks().keys().next().value;
+      for (const room of rooms.values()) {
+        if (room.settings.deck === payload.id) room.settings.deck = fallback;
+      }
+      broadcastAll();
+      ctx.reply({ ok: true });
+    } catch (err) {
+      ctx.reply({ error: err.message });
+    }
+  });
+
   socket.on('round:deal', (_payload, ack) => {
     const reply = typeof ack === 'function' ? ack : () => {};
     const ctx = context();
@@ -359,4 +401,5 @@ io.on('connection', (socket) => {
 
 httpServer.listen(PORT, () => {
   console.log(`Impostor Table läuft auf http://localhost:${PORT}`);
+  console.log(`Kartensets: ${path.join(DATA_DIR, 'decks')}`);
 });

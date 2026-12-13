@@ -105,3 +105,38 @@ button.wide { width: 100%; }
   .players { top: 64px; font-size: 0.85rem; min-width: 0; }
   .code { font-size: 1.15rem; }
 }
+
+/* Karten-Editor */
+button.danger { border-color: rgba(255, 120, 100, 0.45); color: #ffb3a8; }
+.editor-overlay { z-index: 40; align-items: start; overflow-y: auto; background: rgba(5, 4, 6, 0.82); }
+.editor { width: min(940px, 100%); margin: 24px auto; padding: 20px; }
+.editor-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.editor-head h2 { margin: 0; font-family: Georgia, serif; color: var(--gold); font-size: 1.4rem; flex: 1; }
+.save-status { font-size: 0.85rem; }
+.editor-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 8px; }
+.editor-row .field { margin-bottom: 0; }
+.grow { flex: 1; min-width: 200px; }
+.chance { min-width: 220px; }
+.chance input { padding: 0; accent-color: var(--gold); }
+.hint-text { margin: 4px 0 14px; }
+.hint-text code { color: var(--gold); }
+.editor-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.role-column { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: rgba(0, 0, 0, 0.25); }
+.role-column h3 { margin: 0 0 10px; font-family: Georgia, serif; }
+.role-column.impostor h3 { color: #ff7a6a; }
+.role-column.innocent h3 { color: #7fd08f; }
+.effect-list { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
+.effect { display: flex; gap: 6px; align-items: center; }
+.effect input { flex: 1; padding: 8px 10px; }
+.effect .empty, .empty { padding: 6px 0; }
+.type-chip { padding: 6px 8px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; min-width: 82px; }
+.type-chip.buff { color: #8fe39e; border-color: rgba(120, 220, 140, 0.5); background: rgba(46, 125, 50, 0.2); }
+.type-chip.debuff { color: #ff9a8c; border-color: rgba(255, 120, 100, 0.5); background: rgba(179, 38, 30, 0.2); }
+.icon-button { padding: 6px 9px; background: transparent; }
+.add-row { display: flex; gap: 8px; }
+.buff-add { color: #8fe39e; }
+.debuff-add { color: #ff9a8c; }
+@media (max-width: 720px) {
+  .editor-columns { grid-template-columns: 1fr; }
+  .editor { padding: 14px; margin: 8px auto; }
+}

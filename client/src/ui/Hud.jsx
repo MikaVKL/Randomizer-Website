@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { socket, emitWithAck } from '../socket.js';
+import DeckEditor from './DeckEditor.jsx';
 
 const MAX_IMPOSTORS = 5;
 
@@ -16,6 +17,7 @@ async function copyText(text) {
 export default function Hud({ room, playerId, hasCard, cardReady, peeking, onTogglePeek, onLeave }) {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   const isHost = room.hostId === playerId;
   const host = room.players.find((p) => p.id === room.hostId);
@@ -124,6 +126,9 @@ export default function Hud({ room, playerId, hasCard, cardReady, peeking, onTog
                     ))}
                   </select>
                 )}
+                <button className="secondary" onClick={() => setEditing(true)}>
+                  Karten bearbeiten
+                </button>
                 <button
                   className={inRound && hasCard ? 'secondary' : 'primary'}
                   disabled={connectedCount < 2}
@@ -138,6 +143,7 @@ export default function Hud({ room, playerId, hasCard, cardReady, peeking, onTog
           {error && <div className="error">{error}</div>}
         </div>
       </div>
+      {editing && isHost && <DeckEditor room={room} onClose={() => setEditing(false)} />}
     </div>
   );
 }

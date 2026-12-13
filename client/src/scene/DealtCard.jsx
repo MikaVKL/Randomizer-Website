@@ -27,6 +27,7 @@ const tmp = {
   camPos: new THREE.Vector3(),
   camQuat: new THREE.Quaternion(),
   forward: new THREE.Vector3(),
+  up: new THREE.Vector3(),
 };
 
 /**
@@ -63,9 +64,12 @@ export default function DealtCard({ index, angle, card, mine, peeking, dealStart
     if (peek.current > 0) {
       const k = easeInOut(peek.current);
       const span = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-      const distance = Math.max(CARD_H / (0.62 * span), CARD_W / (0.82 * span * camera.aspect));
+      const distance = Math.max(CARD_H / (0.56 * span), CARD_W / (0.82 * span * camera.aspect));
       tmp.forward.set(0, 0, -1).applyQuaternion(camera.quaternion);
       tmp.camPos.copy(camera.position).addScaledVector(tmp.forward, distance);
+      // etwas nach oben, damit die Bedienleiste unten die Karte nicht verdeckt
+      tmp.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      tmp.camPos.addScaledVector(tmp.up, CARD_H * 0.12);
       tmp.camQuat.copy(camera.quaternion).multiply(FACE_TO_CAMERA);
       tmp.pos.lerp(tmp.camPos, k);
       tmp.pos.y += Math.sin(Math.PI * k) * 0.12;

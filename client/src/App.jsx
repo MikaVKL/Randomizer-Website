@@ -96,7 +96,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.code !== 'Space' || e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
+      if (e.code !== 'Space' || e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement || e.target instanceof HTMLSelectElement) return;
       e.preventDefault();
       togglePeek();
     };

@@ -50,23 +50,32 @@ Der Server lost die Rollen aus und schickt jedem Spieler **nur seine eigene Kart
 Weder die Seite des Hosts noch die Server-Konsole zeigt Rollen an, und nichts wird gespeichert:
 Alles liegt nur im Arbeitsspeicher und ist nach dem Beenden weg.
 
-## Karten anpassen
+## Karten anpassen (Buffs & Debuffs)
 
-Kartensets liegen in `server/decks/` als JSON-Dateien. Jede Datei ist ein eigenes Set und erscheint
-im Host-Menü, sobald es mehr als eins gibt. Änderungen greifen beim nächsten Austeilen, ohne Neustart.
+Als Host klickst du am Tisch auf **Karten bearbeiten**. Dort kannst du:
 
-| Feld | Bedeutung |
-|---|---|
-| `name` | Anzeigename des Sets |
-| `impostorTasks` | Aufträge für Impostoren (Pflicht) |
-| `innocentChallenges` | Challenges für Unschuldige |
-| `innocentChallengeChance` | Wahrscheinlichkeit (0 bis 1), dass ein Unschuldiger eine Challenge bekommt |
-| `innocentDefault` | Text für Unschuldige ohne Challenge |
-| `impostorTitle`, `innocentTitle` | Überschriften der Karten |
+- Buffs und Debuffs für Impostor und Unschuldige schreiben, ändern, zwischen Buff/Debuff umschalten und löschen
+- die **Effekt-Chance** einstellen (wie wahrscheinlich eine Karte überhaupt einen Effekt bekommt; 0 % = nur Rollen)
+- den Text für Karten ohne Effekt ändern
+- weitere Kartensets anlegen, umbenennen und löschen
 
+Alles wird automatisch gespeichert und bleibt über Neustarts erhalten. Nur der Host sieht den Editor.
 `{player}` im Text wird durch einen zufälligen Mitspieler ersetzt.
-Innerhalb einer Runde kommt keine Karte doppelt vor, solange der Vorrat reicht.
+
+Innerhalb einer Runde kommt kein Effekt doppelt vor, solange der Vorrat reicht.
 Wer gerade Impostor war, wird in der nächsten Runde seltener gezogen.
+
+### Wo liegen die Kartensets?
+
+Auf dem Rechner, auf dem der Server läuft, im Benutzerordner:
+
+- Windows: `C:\Users\<Name>\.impostor-table\decks\`
+- macOS/Linux: `~/.impostor-table/decks/`
+
+Der genaue Pfad steht beim Start in der Konsole. Weil der Ordner außerhalb des Projekts liegt,
+bleiben deine Karten erhalten, wenn du eine neue Version des Projekts herunterlädst.
+Beim allerersten Start wird er mit der Vorlage aus `server/decks/` befüllt.
+Ein anderer Ort lässt sich mit der Umgebungsvariable `DATA_DIR` festlegen.
 
 ## Entwicklung
 
@@ -77,6 +86,8 @@ npm run dev
 Startet Server (Port 3000) und Vite (Port 5173) mit Live-Reload: http://localhost:5173
 
 - `server/index.js`: Räume, Rollenvergabe, Socket.IO
+- `server/decks.js`: Kartensets laden, speichern, anlegen, löschen
+- `client/src/ui/DeckEditor.jsx`: Karten-Editor für den Host
 - `client/src/scene/`: 3D-Szene (Tisch, Dealer, Plätze, Karten)
 - `client/src/ui/`: Startseite und Bedienoberfläche
 - `client/src/textures.js`: Kartenvorder- und -rückseite, Filz
