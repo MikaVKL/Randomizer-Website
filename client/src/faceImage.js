@@ -41,8 +41,8 @@ export async function makeFaceImage(file, { zoom = 1, offsetX = 0, offsetY = 0 }
   mask.height = SIZE;
   const m = mask.getContext('2d');
   m.translate(SIZE / 2, SIZE / 2);
-  m.scale(0.86, 1);
-  const g = m.createRadialGradient(0, 0, SIZE * 0.36, 0, 0, SIZE * 0.5);
+  m.scale(0.9, 1);
+  const g = m.createRadialGradient(0, 0, SIZE * 0.42, 0, 0, SIZE * 0.5);
   g.addColorStop(0, 'rgba(0,0,0,1)');
   g.addColorStop(1, 'rgba(0,0,0,0)');
   m.fillStyle = g;

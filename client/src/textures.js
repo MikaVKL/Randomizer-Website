@@ -308,22 +308,34 @@ export function makeFeltTexture() {
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, W, H);
 
-  ctx.strokeStyle = 'rgba(216, 180, 106, 0.55)';
-  ctx.lineWidth = 5;
-  for (const r of [1.05, 1.95]) {
+  // Blackjack-Layout (vom Dealer nach außen): großer Schriftzug, Regelzeile, Versicherungsband,
+  // außen die Kartenfelder (die liegen als eigene Flächen auf dem Tisch, siehe Table.jsx).
+  const GOLD_LINE = 'rgba(216, 180, 106, 0.6)';
+  const GOLD_TEXT = 'rgba(232, 200, 130, 0.85)';
+  const arc = (r, width) => {
+    ctx.strokeStyle = GOLD_LINE;
+    ctx.lineWidth = width;
     ctx.beginPath();
-    ctx.arc(cx, cy, r * PX, 0.08 * Math.PI, 0.92 * Math.PI);
+    ctx.arc(cx, cy, r * PX, 0.06 * Math.PI, 0.94 * Math.PI);
     ctx.stroke();
-  }
+  };
 
-  const arcText = (text, radius, fontPx, spacing) => {
-    ctx.font = `bold ${fontPx}px ${SERIF}`;
-    ctx.fillStyle = 'rgba(232, 200, 130, 0.8)';
+  // Text entlang eines Bogens, mittig unten; wird verkleinert, bis er in maxAngle passt.
+  const arcText = (text, radius, fontPx, spacing, { style = 'bold', color = GOLD_TEXT, maxAngle = 0.8 * Math.PI } = {}) => {
+    let size = fontPx;
+    const chars = [...text];
+    let widths;
+    let total;
+    for (;;) {
+      ctx.font = `${style} ${size}px ${SERIF}`;
+      widths = chars.map((c) => ctx.measureText(c).width + spacing);
+      total = widths.reduce((sum, w) => sum + w, 0);
+      if (total / (radius * PX) <= maxAngle || size <= 14) break;
+      size -= 2;
+    }
+    ctx.fillStyle = color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const chars = [...text];
-    const widths = chars.map((c) => ctx.measureText(c).width + spacing);
-    const total = widths.reduce((a, b) => a + b, 0);
     let theta = Math.PI / 2 + total / 2 / (radius * PX);
     chars.forEach((char, i) => {
       const step = widths[i] / (radius * PX);
@@ -336,10 +348,23 @@ export function makeFeltTexture() {
       theta -= step / 2;
     });
   };
-  arcText('DER DEALER SIEHT ALLES  •  DER IMPOSTOR NIMMT ALLES', 1.32, 54, 6);
-  arcText('VERTRAU NIEMANDEM', 0.78, 46, 10);
 
-  drawStar(ctx, cx, cy + 0.32 * PX, 0.12 * PX, 0.18 * PX, null, 'rgba(216, 180, 106, 0.45)');
+  arcText('DER IMPOSTOR ZAHLT 3 ZU 2', 0.62, 64, 6, { maxAngle: 0.78 * Math.PI });
+  arcText('Der Dealer muss bei 16 ziehen und bei 17 lächeln', 0.84, 30, 2, { style: 'italic', maxAngle: 0.7 * Math.PI });
+
+  // Versicherungsband
+  arc(1.0, 4);
+  arc(1.26, 4);
+  arcText('VERSICHERUNG ZAHLT NIX  •  KARTEN BITTE NICHT ANLECKEN  •  VERSICHERUNG ZAHLT NIX', 1.13, 34, 4, {
+    maxAngle: 0.84 * Math.PI,
+  });
+
+  // äußere Linie hinter den Kartenfeldern
+  arc(1.98, 5);
+  arcText('WER LÜGT, ZAHLT DIE PIZZA', 2.08, 30, 6, { maxAngle: 0.5 * Math.PI, color: 'rgba(232, 200, 130, 0.55)' });
+
+  // kleiner Stern beim Dealer
+  drawStar(ctx, cx, cy + 0.3 * PX, 0.08 * PX, 0.12 * PX, null, 'rgba(216, 180, 106, 0.45)');
 
   const texture = toTexture(canvas);
   texture.repeat.set(1 / (2 * R), 1 / (R + TABLE_BACK));

@@ -274,19 +274,24 @@ const SECRET_BOTTLES = [
   { slot: 7, color: '#ffd23f' },
   { slot: 3, color: '#ff4fd8' }, // links: zuletzt
 ];
+// Lockvögel: leuchten genauso auffällig, gehören aber nicht zum Code (setzen ihn zurück)
+const DECOY_BOTTLES = [
+  { shelf: 1, slot: 1, color: '#5dff8a' },
+  { shelf: 0, slot: 12, color: '#ff8a3d' },
+];
 const bottleX = (slot) => -1.95 + slot * 0.3;
 const shelfY = (shelf) => 1.45 + shelf * 0.55;
 
-function SecretBottle({ index, color, onPick }) {
+function SecretBottle({ index, color, onPick, shelf = SECRET_SHELF, slot: slotProp }) {
   const material = useRef();
   const flash = useRef(0);
   useFrame((_, delta) => {
     flash.current = Math.max(0, flash.current - delta * 2.5);
     material.current.emissiveIntensity = 0.75 + flash.current * 2;
   });
-  const { slot } = SECRET_BOTTLES[index];
+  const slot = slotProp ?? SECRET_BOTTLES[index].slot;
   return (
-    <group position={[bottleX(slot), shelfY(SECRET_SHELF) + 0.16, 0.02]}>
+    <group position={[bottleX(slot), shelfY(shelf) + 0.16, 0.02]}>
       <mesh>
         <cylinderGeometry args={[0.055, 0.06, 0.3, 12]} />
         <meshStandardMaterial ref={material} color={color} emissive={color} emissiveIntensity={0.75} roughness={0.15} />
@@ -332,7 +337,9 @@ function Bar({ onSecret }) {
       for (let b = 0; b < 14; b += 1) {
         const h = 0.75 + Math.random() * 0.5;
         // Plätze der geheimen Flaschen frei lassen
-        const hidden = shelf === SECRET_SHELF && SECRET_BOTTLES.some((sb) => sb.slot === b);
+        const hidden =
+          (shelf === SECRET_SHELF && SECRET_BOTTLES.some((sb) => sb.slot === b)) ||
+          DECOY_BOTTLES.some((d) => d.shelf === shelf && d.slot === b);
         m.makeScale(hidden ? 0 : 1, hidden ? 0 : h, hidden ? 0 : 1);
         m.setPosition(-1.95 + b * 0.3 + (Math.random() - 0.5) * 0.08, 1.45 + shelf * 0.55 + 0.13 * h, 0);
         bottles.current.setMatrixAt(i, m);
@@ -348,6 +355,16 @@ function Bar({ onSecret }) {
     <group position={[0, 0, -HALF + 0.25]}>
       {SECRET_BOTTLES.map((bottle, index) => (
         <SecretBottle key={bottle.slot} index={index} color={bottle.color} onPick={pick} />
+      ))}
+      {DECOY_BOTTLES.map((bottle) => (
+        <SecretBottle
+          key={`d${bottle.shelf}:${bottle.slot}`}
+          index={-1}
+          shelf={bottle.shelf}
+          slot={bottle.slot}
+          color={bottle.color}
+          onPick={pick}
+        />
       ))}
       {/* beleuchtete Rückwand */}
       <mesh position={[0, 2.05, -0.2]}>

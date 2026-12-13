@@ -52,21 +52,27 @@ function Arm({ yawRef, pitchRef, side, children }) {
   return (
     <group ref={yawRef} position={[DEAL_SHOULDER[0] * side, DEAL_SHOULDER[1], DEAL_SHOULDER[2]]}>
       <group ref={pitchRef}>
-        <mesh>
-          <sphereGeometry args={[0.058, 16, 12]} />
+        {/* runde Schulterkappe, dann leicht konischer Arm mit abgerundetem Ende */}
+        <mesh scale={[1, 0.9, 1]}>
+          <sphereGeometry args={[0.06, 20, 14]} />
           <meshStandardMaterial color={TORSO} {...PLASTIC} />
         </mesh>
-        <mesh position={[0, -0.14, 0]}>
-          <cylinderGeometry args={[0.055, 0.05, 0.26, 16]} />
+        <mesh position={[0, -0.13, 0]}>
+          <cylinderGeometry args={[0.056, 0.048, 0.24, 20]} />
           <meshStandardMaterial color={TORSO} {...PLASTIC} />
         </mesh>
-        <mesh position={[0, -0.29, 0]}>
-          <cylinderGeometry args={[0.024, 0.024, 0.06, 12]} />
+        <mesh position={[0, -0.25, 0]} scale={[1, 0.5, 1]}>
+          <sphereGeometry args={[0.048, 16, 10]} />
+          <meshStandardMaterial color={TORSO} {...PLASTIC} />
+        </mesh>
+        {/* Handgelenk */}
+        <mesh position={[0, -0.285, 0]}>
+          <cylinderGeometry args={[0.022, 0.022, 0.05, 14]} />
           <meshStandardMaterial color={SKIN} {...PLASTIC} />
         </mesh>
-        {/* C-förmige Hand */}
-        <mesh position={[0, -ARM_LENGTH + 0.04, 0]} rotation={[0, Math.PI / 2, Math.PI / 4]}>
-          <torusGeometry args={[0.04, 0.017, 10, 20, Math.PI * 1.5]} />
+        {/* C-förmige Greifhand, Öffnung nach vorn */}
+        <mesh position={[0, -ARM_LENGTH + 0.042, 0]} rotation={[0, Math.PI / 2, Math.PI / 4]}>
+          <torusGeometry args={[0.038, 0.02, 14, 28, Math.PI * 1.55]} />
           <meshStandardMaterial color={SKIN} {...PLASTIC} />
         </mesh>
         <group position={[0, -ARM_LENGTH, 0]}>{children}</group>
@@ -99,10 +105,26 @@ export default function Dealer({ targets, dealStart, hue = 0 }) {
   const yaws = useMemo(() => targets.map(dealYaw), [targets]);
 
   const torso = useMemo(() => {
-    // Trapez-Oberkörper: 4-seitiger Kegelstumpf, um 45° gedreht und flach gedrückt
-    const g = new THREE.CylinderGeometry(0.212, 0.283, 0.4, 4, 1);
-    g.rotateY(Math.PI / 4);
-    g.scale(1, 1, 0.5);
+    // Trapez-Oberkörper mit flacher Vorder- und Rückseite und leicht gerundeten Kanten
+    const top = 0.145;
+    const bottom = 0.2;
+    const h = 0.2;
+    const shape = new THREE.Shape();
+    shape.moveTo(-bottom, -h);
+    shape.lineTo(bottom, -h);
+    shape.lineTo(top, h);
+    shape.lineTo(-top, h);
+    shape.closePath();
+    const bevel = 0.012;
+    const depth = 0.19 - 2 * bevel;
+    const g = new THREE.ExtrudeGeometry(shape, {
+      depth,
+      bevelEnabled: true,
+      bevelThickness: bevel,
+      bevelSize: bevel,
+      bevelSegments: 3,
+    });
+    g.translate(0, 0, -depth / 2);
     g.computeVertexNormals();
     return g;
   }, []);
@@ -168,20 +190,32 @@ export default function Dealer({ targets, dealStart, hue = 0 }) {
   return (
     <group>
       {/* Beine und Hüfte (größtenteils hinter dem Tisch) */}
-      {[-0.097, 0.097].map((x) => (
+      {[-0.1, 0.1].map((x) => (
         <group key={x}>
+          {/* Bein mit kleiner Fuge zur Mitte */}
           <mesh position={[x, 0.6, DEALER_Z]}>
-            <boxGeometry args={[0.185, 0.42, 0.19]} />
+            <boxGeometry args={[0.188, 0.42, 0.19]} />
             <meshStandardMaterial color={LEGS} {...PLASTIC} />
           </mesh>
-          <mesh position={[x, 0.42, DEALER_Z + 0.025]}>
-            <boxGeometry args={[0.185, 0.07, 0.24]} />
+          {/* Fuß */}
+          <mesh position={[x, 0.42, DEALER_Z + 0.03]}>
+            <boxGeometry args={[0.188, 0.07, 0.25]} />
+            <meshStandardMaterial color={LEGS} {...PLASTIC} />
+          </mesh>
+          {/* Gelenkzapfen seitlich */}
+          <mesh position={[x * 1.97, 0.775, DEALER_Z]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.04, 0.04, 0.012, 16]} />
             <meshStandardMaterial color={LEGS} {...PLASTIC} />
           </mesh>
         </group>
       ))}
+      {/* Hüftstück mit Mittelzapfen */}
       <mesh position={[0, 0.835, DEALER_Z]}>
-        <boxGeometry args={[0.39, 0.07, 0.2]} />
+        <boxGeometry args={[0.4, 0.07, 0.2]} />
+        <meshStandardMaterial color={LEGS} {...PLASTIC} />
+      </mesh>
+      <mesh position={[0, 0.79, DEALER_Z + 0.07]}>
+        <boxGeometry args={[0.03, 0.05, 0.06]} />
         <meshStandardMaterial color={LEGS} {...PLASTIC} />
       </mesh>
 
@@ -199,9 +233,18 @@ export default function Dealer({ targets, dealStart, hue = 0 }) {
         <mesh geometry={headGeometry} castShadow>
           <meshStandardMaterial color={SKIN} {...PLASTIC} />
         </mesh>
+        {/* Noppe oben, innen hohl */}
         <mesh position={[0, 0.135, 0]}>
-          <cylinderGeometry args={[0.085, 0.085, 0.05, 24]} />
-          <meshStandardMaterial color={SKIN} {...PLASTIC} />
+          <cylinderGeometry args={[0.085, 0.085, 0.05, 32, 1, true]} />
+          <meshStandardMaterial color={SKIN} {...PLASTIC} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh position={[0, 0.16, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.055, 0.085, 32]} />
+          <meshStandardMaterial color={SKIN} {...PLASTIC} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh position={[0, 0.13, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.056, 32]} />
+          <meshStandardMaterial color="#d9b228" {...PLASTIC} />
         </mesh>
         {/* Gesicht als Textur auf einem leicht größeren Zylinderausschnitt */}
         <mesh>

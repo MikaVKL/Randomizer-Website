@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { TABLE_RADIUS, TABLE_BACK, TABLE_TOP } from '../layout.js';
+import { CARD_H, CARD_SPOT_RADIUS, CARD_W, TABLE_BACK, TABLE_RADIUS, TABLE_TOP, polar } from '../layout.js';
 import { getFeltFiberTexture, makeFeltTexture } from '../textures.js';
 
 // Blackjack-Form: Halbkreis zu den Spielern (+z), gerade Kante beim Dealer (-z).
@@ -15,7 +15,75 @@ function tableOutline(target, radius, back) {
 
 const RIM = 0.17;
 
-export default function Table() {
+// Umrandetes Kartenfeld wie auf echten Blackjack-Tischen (eine Textur für alle Plätze)
+let spotTexture = null;
+function getSpotTexture() {
+  if (spotTexture) return spotTexture;
+  const W = 160;
+  const H = 220;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.strokeStyle = 'rgba(232, 200, 130, 0.75)';
+  ctx.lineWidth = 5;
+  const r = 16;
+  const x = 8;
+  const y = 8;
+  const w = W - 16;
+  const h = H - 16;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+  ctx.stroke();
+  spotTexture = new THREE.CanvasTexture(canvas);
+  spotTexture.colorSpace = THREE.SRGBColorSpace;
+  spotTexture.anisotropy = 8;
+  return spotTexture;
+}
+
+// Chip-Tray vor dem Dealer: Fächer mit liegenden Chip-Rollen
+const TRAY_COLORS = ['#e8e0cc', '#b3261e', '#1f4f8a', '#2f7a3a', '#111111', '#6b2f8a', '#d9a23a'];
+const TRAY_SLOT = 0.085;
+
+function ChipTray() {
+  const width = TRAY_COLORS.length * TRAY_SLOT + 0.04;
+  return (
+    <group position={[0, TABLE_TOP, -TABLE_BACK + 0.13]}>
+      <mesh position={[0, 0.008, 0]} receiveShadow>
+        <boxGeometry args={[width, 0.016, 0.2]} />
+        <meshStandardMaterial color="#1a0f0a" roughness={0.5} />
+      </mesh>
+      {/* Messingrand */}
+      <mesh position={[0, 0.02, 0.1]}>
+        <boxGeometry args={[width, 0.012, 0.012]} />
+        <meshStandardMaterial color="#b08a44" metalness={0.8} roughness={0.3} />
+      </mesh>
+      {TRAY_COLORS.map((color, i) => (
+        <group key={color} position={[-width / 2 + 0.02 + TRAY_SLOT * (i + 0.5), 0.045, 0]}>
+          {/* Chip-Rolle: Zylinder liegt quer im Fach */}
+          <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.034, 0.034, 0.17, 20]} />
+            <meshStandardMaterial color={color} roughness={0.45} />
+          </mesh>
+          {/* helle Kantenstreifen der einzelnen Chips */}
+          {[-0.06, -0.02, 0.02, 0.06].map((z) => (
+            <mesh key={z} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.0345, 0.0345, 0.006, 20]} />
+              <meshStandardMaterial color={color === '#e8e0cc' ? '#9a8f78' : '#f2ead8'} roughness={0.5} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+    </group>
+  );
+}
+
+export default function Table({ spots = [] }) {
   const { feltGeometry, rimGeometry, feltMaterials } = useMemo(() => {
     const felt = new THREE.ExtrudeGeometry(tableOutline(new THREE.Shape(), TABLE_RADIUS, TABLE_BACK), {
       depth: 0.04,
@@ -64,15 +132,16 @@ export default function Table() {
         <boxGeometry args={[2.6, TABLE_TOP - 0.1, 1.2]} />
         <meshStandardMaterial color="#1a100b" roughness={0.8} />
       </mesh>
-      {/* ein paar Chip-Stapel */}
-      {[
-        [-0.55, '#b3261e', 6],
-        [-0.38, '#e8e0cc', 4],
-        [-0.21, '#1f4f8a', 8],
-      ].map(([x, color, count]) => (
-        <mesh key={x} position={[x - 0.35, TABLE_TOP + count * 0.006, -0.3]} castShadow>
-          <cylinderGeometry args={[0.065, 0.065, count * 0.012, 24]} />
-          <meshStandardMaterial color={color} roughness={0.5} />
+      <ChipTray />
+      {/* Kartenfelder: eins pro Platz, dort landet die Karte */}
+      {spots.map((angle) => (
+        <mesh
+          key={angle}
+          position={polar(angle, CARD_SPOT_RADIUS, TABLE_TOP + 0.0015)}
+          rotation={[-Math.PI / 2, 0, angle]}
+        >
+          <planeGeometry args={[CARD_W * 1.4, CARD_H * 1.3]} />
+          <meshBasicMaterial map={getSpotTexture()} transparent depthWrite={false} toneMapped={false} opacity={0.8} />
         </mesh>
       ))}
     </group>

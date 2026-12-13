@@ -71,7 +71,7 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
 
         <Room onSecret={onSecret} />
 
-        <Table />
+        <Table spots={angles} />
         <Dealer targets={dealt.map((d) => d.angle)} dealStart={dealStart} hue={room?.phase === 'dealt' ? room.hue ?? 0 : 0} />
 
         {players.map((p) => (

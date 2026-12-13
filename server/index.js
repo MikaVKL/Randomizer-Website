@@ -337,7 +337,10 @@ io.on('connection', (socket) => {
     if (!match) return reply({ error: 'Bitte ein PNG-, JPG- oder WebP-Bild wählen.' });
     const data = Buffer.from(match[2], 'base64');
     if (data.length > MAX_FACE_BYTES) return reply({ error: 'Das Bild ist zu groß.' });
-    player.face = { type: `image/${match[1]}`, data, version: (player.face?.version ?? 0) + 1 };
+    // Eindeutige Version (auch über Entfernen und Server-Neustarts hinweg), sonst zeigt der
+    // Browser ein altes, zwischengespeichertes Bild mit derselben Nummer.
+    const version = `${Date.now().toString(36)}${randomInt(36 ** 4).toString(36)}`;
+    player.face = { type: `image/${match[1]}`, data, version };
     broadcast(room);
     reply({ ok: true });
   });

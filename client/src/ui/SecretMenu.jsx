@@ -75,6 +75,7 @@ export default function SecretMenu({ current, hasFace, onClose }) {
               setPreview(null);
               setCrop({ zoom: 1, offsetX: 0, offsetY: 0 });
               setFile(e.target.files?.[0] ?? null);
+              e.target.value = ''; // dieselbe Datei später erneut wählbar
             }}
           />
           {file && (

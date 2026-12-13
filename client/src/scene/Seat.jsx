@@ -204,9 +204,9 @@ function useFaceTexture(roomCode, playerId, version) {
 
 // Gewölbte Fläche vorne am Kopf (Kugelausschnitt): die Textur füllt genau diesen Ausschnitt.
 // Gesichtsmitte liegt bei phi = π/2 (Blickrichtung +z).
-const FACE_PHI = 1.9;
-const FACE_THETA_START = Math.PI * 0.2;
-const FACE_THETA = Math.PI * 0.6;
+const FACE_PHI = 2.3;
+const FACE_THETA_START = Math.PI * 0.15;
+const FACE_THETA = Math.PI * 0.7;
 
 export default function Seat({ player, angle, isHost, isMe, selfHolding = false, roomCode }) {
   const skinId = player.skin || null; // geheime Figur oder null
