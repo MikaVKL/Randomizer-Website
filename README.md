@@ -43,8 +43,8 @@ Das baut die Seite, startet den Server und öffnet einen Cloudflare-Tunnel. In d
 
 | Aktion | Maus / Touch | Tastatur |
 |---|---|---|
-| Umschauen | Ziehen | A/D, W/S oder Pfeiltasten |
-| Wieder geradeaus schauen | Doppelklick | – |
+| Umschauen | Maus bewegen (Blick folgt dem Cursor) / Handy: ziehen | A/D, W/S oder Pfeiltasten |
+| Wieder geradeaus schauen | Maus in die Mitte / Handy: Doppeltipp | – |
 | Eigene Karte aufnehmen / ablegen | Klick auf die Karte | Leertaste |
 | Karte umdrehen (wenn aufgenommen) | Seitlich ziehen, über die Hälfte schnappt sie um | F |
 
@@ -52,6 +52,10 @@ Der Link ändert sich bei jedem Start. Beenden mit `Strg + C`.
 
 Ohne `cloudflared` läuft der Tisch nur lokal unter `http://localhost:3000`.
 Im selben WLAN geht auch `http://<deine-PC-IP>:3000`.
+
+Die anderen sehen, wohin du schaust und ob du gerade deine Karte hochhältst (natürlich nur die Rückseite).
+Dafür werden pro Spieler höchstens etwa 10 kleine Updates pro Sekunde gesendet, und nur, wenn sich der Blick ändert
+(rund 1 KB/s). Die anderen Browser interpolieren dazwischen, deshalb wirkt es flüssig.
 
 ### Geheimhaltung
 

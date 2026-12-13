@@ -106,7 +106,7 @@ function publicState(room) {
     settings: room.settings,
     impostorCount: room.impostorCount,
     dealOrder: room.dealOrder,
-    players: room.players.map((p) => ({ id: p.id, name: p.name, connected: isConnected(p) })),
+    players: room.players.map((p) => ({ id: p.id, name: p.name, connected: isConnected(p), look: p.look ?? null })),
     decks: [...getDecks().values()].map((d) => ({ id: d.id, name: d.name })),
   };
 }
@@ -266,6 +266,26 @@ io.on('connection', (socket) => {
     ack({ ok: true, code: room.code, playerId: player.id });
   });
 
+  // Blickrichtung: nur zwei Zahlen und ob die Karte gerade hochgehalten wird.
+  // "volatile": Kommt ein Update nicht rechtzeitig an, wird es verworfen statt nachgeliefert.
+  socket.on('look', (payload) => {
+    const ctx = context();
+    if (!ctx) return;
+    const now = Date.now();
+    if (now - (socket.data.lastLookAt ?? 0) < 50) return; // höchstens 20 Updates pro Sekunde
+    socket.data.lastLookAt = now;
+    const yaw = Number(payload?.yaw);
+    const pitch = Number(payload?.pitch);
+    if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) return;
+    const { room, player } = ctx;
+    player.look = {
+      yaw: Math.min(2, Math.max(-2, yaw)),
+      pitch: Math.min(1.5, Math.max(-1.5, pitch)),
+      holding: payload?.holding === true && room.phase === 'dealt' && !!player.card,
+    };
+    socket.to(room.code).volatile.emit('look', { id: player.id, ...player.look });
+  });
+
   socket.on('room:leave', () => {
     const ctx = detach();
     if (!ctx) return;
@@ -366,7 +386,10 @@ io.on('connection', (socket) => {
     const impostors = pickWeighted(participants, impostorCount, (p) => (room.lastImpostors.has(p.id) ? 1 : 3));
 
     const cards = buildCards(deck, impostors, participants);
-    for (const p of room.players) p.card = cards.get(p) ?? null;
+    for (const p of room.players) {
+      p.card = cards.get(p) ?? null;
+      if (p.look) p.look.holding = false;
+    }
 
     room.lastImpostors = new Set([...impostors].map((p) => p.id));
     room.round += 1;

@@ -8,12 +8,14 @@ import {
   DEAL_FLIGHT,
   DEAL_INTERVAL,
   DEAL_LEAD_IN,
+  SEAT_RADIUS,
   TABLE_TOP,
   dealYaw,
   handPosition,
   polar,
 } from '../layout.js';
-import { getCardBackTexture, makeCardFaceTexture } from '../textures.js';
+import { getCardBackTexture, getCardGlowTexture, makeCardFaceTexture } from '../textures.js';
+import { looks } from '../looks.js';
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const easeOut = (t) => 1 - (1 - t) ** 3;
@@ -50,12 +52,13 @@ function lerpAngle(a, b, t) {
  * Eine ausgeteilte Karte. Sie rutscht aus der Hand des Dealers zum Platz. Die eigene Karte
  * lässt sich in die Bildschirmmitte holen und dort per Ziehen umdrehen.
  */
-export default function DealtCard({ index, angle, card, mine, held, flipRequest, dealStart, onClick, onFlipped }) {
+export default function DealtCard({ ownerId, index, angle, card, mine, held, flipRequest, dealStart, onClick, onFlipped }) {
   const { gl } = useThree();
   const group = useRef();
   const backMaterial = useRef();
   const dim = useRef();
   const lift = useRef(0); // 0 = auf dem Tisch, 1 = in der Bildschirmmitte
+  const otherLift = useRef(0); // Mitspieler hält seine Karte hoch (sichtbar ist nur die Rückseite)
   const flip = useRef({ angle: 0, vel: 0, target: 0, tilt: 0, tiltVel: 0, dragging: false });
   const hoveredRef = useRef(false);
   const [, setHovered] = useState(false);
@@ -140,6 +143,20 @@ export default function DealtCard({ index, angle, card, mine, held, flipRequest,
     );
     tmp.quat.setFromEuler(tmp.euler.set(0, lerpAngle(startYaw, angle, e) + (1 - e) * 0.9, 0));
 
+    // Mitspieler schaut gerade in seine Karte: vor seiner Figur hochhalten, Rückseite nach außen
+    const otherHolding = !mine && p >= 1 && looks.get(ownerId)?.holding === true;
+    otherLift.current = THREE.MathUtils.damp(otherLift.current, otherHolding ? 1 : 0, 6, delta);
+    if (otherLift.current > 0.001) {
+      const k = easeInOut(otherLift.current);
+      tmp.heldPos.set(...polar(angle, SEAT_RADIUS - 0.42, 1.2));
+      tmp.flipQuat.setFromAxisAngle(Y_AXIS, angle + Math.PI);
+      tmp.tiltQuat.setFromAxisAngle(X_AXIS, Math.PI / 2 - 0.35);
+      tmp.heldQuat.copy(tmp.flipQuat).multiply(tmp.tiltQuat);
+      tmp.pos.lerp(tmp.heldPos, k);
+      tmp.pos.y += Math.sin(Math.PI * k) * 0.05;
+      tmp.quat.slerp(tmp.heldQuat, k);
+    }
+
     // Hochheben in die Bildschirmmitte
     lift.current = THREE.MathUtils.damp(lift.current, mine && held && p >= 1 ? 1 : 0, 7, delta);
     if (lift.current < 0.001) lift.current = 0;
@@ -184,8 +201,9 @@ export default function DealtCard({ index, angle, card, mine, held, flipRequest,
     g.position.copy(tmp.pos);
     g.quaternion.copy(tmp.quat);
     // Gehaltene Karte ist unabhängig vom Licht gut sichtbar.
+    // Grundleuchten auf dem Tisch, heller beim Hovern und beim Halten
     backMaterial.current.emissiveIntensity = Math.max(
-      hoveredRef.current && !held ? 0.35 : 0,
+      hoveredRef.current && !held ? 0.6 : 0.3,
       easeInOut(lift.current) * 0.9,
     );
   });
@@ -229,6 +247,19 @@ export default function DealtCard({ index, angle, card, mine, held, flipRequest,
             emissiveIntensity={0}
             alphaTest={0.5}
             roughness={0.45}
+          />
+        </mesh>
+        {/* Lichtschein zwischen Vorder- und Rückseite: sichtbar ist nur der Rand um die Karte */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} renderOrder={11}>
+          <planeGeometry args={[CARD_W * 1.5, CARD_H * 1.4]} />
+          <meshBasicMaterial
+            map={getCardGlowTexture()}
+            transparent
+            opacity={0.5}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+            toneMapped={false}
           />
         </mesh>
         {/* Vorderseite zeigt nach unten (-y), so gedreht, dass sie nach dem Umdrehen aufrecht steht */}

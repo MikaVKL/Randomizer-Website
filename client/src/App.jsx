@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { socket, emitWithAck } from './socket.js';
 import { getPlayerId, setPlayerId, getSavedRoom, setSavedRoom, getSavedName, setSavedName } from './identity.js';
 import { cardLandTime } from './layout.js';
+import { syncLooks } from './looks.js';
 import Scene from './scene/Scene.jsx';
 import Landing from './ui/Landing.jsx';
 import Hud from './ui/Hud.jsx';
@@ -55,6 +56,7 @@ export default function App() {
         setPeeking(false);
         setFlippedOnce(false);
       }
+      syncLooks(state.players);
       setRoom(state);
     };
     const onConnect = async () => {
@@ -152,7 +154,7 @@ export default function App() {
         onCardClick={togglePeek}
         onLook={onLook}
       />
-      {room && lookHint && <div className="look-hint">Ziehen (oder A/D, Pfeiltasten) zum Umschauen</div>}
+      {room && lookHint && <div className="look-hint">Maus bewegen (Handy: ziehen) zum Umschauen</div>}
       {room ? (
         <Hud
           room={room}

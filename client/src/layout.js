@@ -5,7 +5,7 @@ export const TABLE_TOP = 0.92;
 export const SEAT_RADIUS = 3.0;
 export const CARD_SPOT_RADIUS = 1.6;
 export const CARD_H = 0.31;
-export const CARD_W = CARD_H * (580 / 863); // Seitenverhältnis der Rückseiten-Grafik
+export const CARD_W = CARD_H * (691 / 1024); // Seitenverhältnis der Rückseiten-Grafik
 
 export const DEAL_INTERVAL = 0.32; // Sekunden zwischen zwei Karten (Tempo des Wischens)
 export const DEAL_FLIGHT = 0.55; // Rutschzeit einer Karte über den Tisch
@@ -56,3 +56,9 @@ export function hueFromString(text) {
   for (const ch of text) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
   return hash % 360;
 }
+
+// Blickrichtung am Platz: Grundneigung und Grenzen (geteilt von Kamera und Mitspieler-Köpfen)
+export const LOOK_BASE_PITCH = -0.32;
+export const LOOK_MAX_YAW = (105 * Math.PI) / 180;
+export const LOOK_MIN_PITCH = -1.0 - LOOK_BASE_PITCH; // relativ zur Grundneigung
+export const LOOK_MAX_PITCH = 0.55 - LOOK_BASE_PITCH;

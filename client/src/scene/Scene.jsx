@@ -15,7 +15,7 @@ function Lamp() {
     // leichtes Flackern
     const t = clock.elapsedTime;
     const flicker = Math.sin(t * 23) * Math.sin(t * 7.3) > 0.97 ? 0.6 : 1;
-    light.current.intensity = 2.4 * flicker;
+    light.current.intensity = 3.3 * flicker;
   });
   return (
     <group position={[0, 3.1, 0]}>
@@ -62,7 +62,8 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
       <Canvas shadows dpr={[1, 2]} camera={{ fov: 55, near: 0.05, far: 60, position: [0, 3.4, 6] }}>
         <color attach="background" args={['#07060a']} />
         <fog attach="fog" args={['#07060a', 6, 17]} />
-        <ambientLight intensity={0.5} color="#8088a8" />
+        <ambientLight intensity={0.85} color="#8a90b8" />
+        <hemisphereLight args={['#9aa4ff', '#3a2416', 0.55]} />
         <pointLight position={[0, 2.4, -3]} color="#ff5533" intensity={0.8} decay={0} distance={8} />
         <Lamp />
 
@@ -87,6 +88,7 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
         {dealt.map((d) => (
           <DealtCard
             key={`${room.round}:${d.id}`}
+            ownerId={d.id}
             index={d.index}
             angle={d.angle}
             mine={d.id === playerId}
@@ -100,7 +102,7 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
         ))}
 
         <Sparkles count={70} scale={[9, 3.5, 9]} position={[0, 2, 0]} size={1.6} speed={0.15} opacity={0.35} color="#ffcf8a" />
-        <CameraRig seatAngle={myAngle} onLook={onLook} lookEnabled={!held} />
+        <CameraRig seatAngle={myAngle} onLook={onLook} lookEnabled={!held} holding={held} />
       </Canvas>
     </div>
   );

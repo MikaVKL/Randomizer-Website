@@ -90,6 +90,25 @@ export function getCardBackTexture() {
   return backTexture;
 }
 
+let glowTexture;
+/** Weicher Lichtschein um eine Karte (wird additiv hinter die Karte gelegt). */
+export function getCardGlowTexture() {
+  if (glowTexture) return glowTexture;
+  const W = 256;
+  const H = 360;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.shadowColor = 'rgba(170, 175, 255, 1)';
+  ctx.shadowBlur = 38;
+  ctx.fillStyle = 'rgba(170, 175, 255, 0.9)';
+  roundRect(ctx, 46, 46, W - 92, H - 92, 18);
+  ctx.fill();
+  glowTexture = toTexture(canvas);
+  return glowTexture;
+}
+
 export function makeCardFaceTexture(card) {
   const W = 580;
   const H = 863;
