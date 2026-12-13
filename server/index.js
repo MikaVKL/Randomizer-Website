@@ -64,26 +64,43 @@ function fillPlaceholders(text, self, participants) {
   return text.replaceAll('{player}', name);
 }
 
-function buildCard(deck, isImpostor, self, participants) {
-  if (isImpostor) {
-    return {
-      role: 'impostor',
-      title: deck.impostorTitle ?? 'IMPOSTOR',
-      label: 'Dein Auftrag',
-      text: fillPlaceholders(pick(deck.impostorTasks), self, participants),
-    };
-  }
-  const challenges = deck.innocentChallenges ?? [];
-  const chance = deck.innocentChallengeChance ?? 0.5;
-  const withChallenge = challenges.length > 0 && randomInt(1000) < chance * 1000;
-  return {
-    role: 'innocent',
-    title: deck.innocentTitle ?? 'UNSCHULDIG',
-    label: withChallenge ? 'Deine Challenge' : 'Dein Ziel',
-    text: withChallenge
-      ? fillPlaceholders(pick(challenges), self, participants)
-      : deck.innocentDefault ?? 'Überlebe und finde den Impostor.',
+/** Zieht ohne Zurücklegen, damit in einer Runde keine Karte doppelt vorkommt (solange der Vorrat reicht). */
+function drawPile(list) {
+  let pile = [];
+  return () => {
+    if (pile.length === 0) pile = [...list];
+    return pile.splice(randomInt(pile.length), 1)[0];
   };
+}
+
+function buildCards(deck, impostors, participants) {
+  const drawTask = drawPile(deck.impostorTasks);
+  const challenges = deck.innocentChallenges ?? [];
+  const drawChallenge = drawPile(challenges);
+  const chance = deck.innocentChallengeChance ?? 0.5;
+
+  const cards = new Map();
+  for (const self of participants) {
+    if (impostors.has(self)) {
+      cards.set(self, {
+        role: 'impostor',
+        title: deck.impostorTitle ?? 'IMPOSTOR',
+        label: 'Dein Auftrag',
+        text: fillPlaceholders(drawTask(), self, participants),
+      });
+      continue;
+    }
+    const withChallenge = challenges.length > 0 && randomInt(1000) < chance * 1000;
+    cards.set(self, {
+      role: 'innocent',
+      title: deck.innocentTitle ?? 'UNSCHULDIG',
+      label: withChallenge ? 'Deine Challenge' : 'Dein Ziel',
+      text: withChallenge
+        ? fillPlaceholders(drawChallenge(), self, participants)
+        : deck.innocentDefault ?? 'Überlebe und finde den Impostor.',
+    });
+  }
+  return cards;
 }
 
 // ---------------------------------------------------------------------------
@@ -306,8 +323,8 @@ io.on('connection', (socket) => {
     // Wer letzte Runde Impostor war, wird seltener erneut gezogen (Gewicht 1 statt 3).
     const impostors = pickWeighted(participants, impostorCount, (p) => (room.lastImpostors.has(p.id) ? 1 : 3));
 
-    for (const p of room.players) p.card = null;
-    for (const p of participants) p.card = buildCard(deck, impostors.has(p), p, participants);
+    const cards = buildCards(deck, impostors, participants);
+    for (const p of room.players) p.card = cards.get(p) ?? null;
 
     room.lastImpostors = new Set([...impostors].map((p) => p.id));
     room.round += 1;

@@ -19,7 +19,8 @@ export function cardLandTime(index) {
 /** Winkel je Sitzplatz; 0 = vorne (+z), positive Winkel nach rechts (+x). */
 export function seatAngles(count) {
   if (count <= 1) return [0];
-  const spread = Math.min((150 * Math.PI) / 180, (count - 1) * ((30 * Math.PI) / 180));
+  const deg = Math.min(170, Math.max(100, (count - 1) * 25));
+  const spread = (deg * Math.PI) / 180;
   return Array.from({ length: count }, (_, i) => -spread / 2 + (i * spread) / (count - 1));
 }
 
