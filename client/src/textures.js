@@ -308,10 +308,9 @@ export function makeFeltTexture() {
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, W, H);
 
-  // Blackjack-Layout (vom Dealer nach außen): großer Schriftzug, Regelzeile, Versicherungsband,
+  // Blackjack-Layout (vom Dealer nach außen): Bögen und Rautenband,
   // außen die Kartenfelder (die liegen als eigene Flächen auf dem Tisch, siehe Table.jsx).
   const GOLD_LINE = 'rgba(216, 180, 106, 0.6)';
-  const GOLD_TEXT = 'rgba(232, 200, 130, 0.85)';
   const arc = (r, width) => {
     ctx.strokeStyle = GOLD_LINE;
     ctx.lineWidth = width;
@@ -320,48 +319,28 @@ export function makeFeltTexture() {
     ctx.stroke();
   };
 
-  // Text entlang eines Bogens, mittig unten; wird verkleinert, bis er in maxAngle passt.
-  const arcText = (text, radius, fontPx, spacing, { style = 'bold', color = GOLD_TEXT, maxAngle = 0.8 * Math.PI } = {}) => {
-    let size = fontPx;
-    const chars = [...text];
-    let widths;
-    let total;
-    for (;;) {
-      ctx.font = `${style} ${size}px ${SERIF}`;
-      widths = chars.map((c) => ctx.measureText(c).width + spacing);
-      total = widths.reduce((sum, w) => sum + w, 0);
-      if (total / (radius * PX) <= maxAngle || size <= 14) break;
-      size -= 2;
-    }
-    ctx.fillStyle = color;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    let theta = Math.PI / 2 + total / 2 / (radius * PX);
-    chars.forEach((char, i) => {
-      const step = widths[i] / (radius * PX);
-      theta -= step / 2;
-      ctx.save();
-      ctx.translate(cx + Math.cos(theta) * radius * PX, cy + Math.sin(theta) * radius * PX);
-      ctx.rotate(theta - Math.PI / 2);
-      ctx.fillText(char, 0, 0);
-      ctx.restore();
-      theta -= step / 2;
-    });
-  };
-
-  arcText('DER IMPOSTOR ZAHLT 3 ZU 2', 0.62, 64, 6, { maxAngle: 0.78 * Math.PI });
-  arcText('Der Dealer muss bei 16 ziehen und bei 17 lächeln', 0.84, 30, 2, { style: 'italic', maxAngle: 0.7 * Math.PI });
-
-  // Versicherungsband
+  // Nur Linien und Ziermuster, kein Text.
+  arc(0.7, 3);
   arc(1.0, 4);
   arc(1.26, 4);
-  arcText('VERSICHERUNG ZAHLT NIX  •  KARTEN BITTE NICHT ANLECKEN  •  VERSICHERUNG ZAHLT NIX', 1.13, 34, 4, {
-    maxAngle: 0.84 * Math.PI,
-  });
-
-  // äußere Linie hinter den Kartenfeldern
+  // kleine Rauten im Band zwischen den beiden Bögen
+  ctx.fillStyle = 'rgba(216, 180, 106, 0.5)';
+  for (let i = 0; i <= 18; i++) {
+    const theta = (0.1 + (0.8 * i) / 18) * Math.PI;
+    const r = 1.13 * PX;
+    ctx.save();
+    ctx.translate(cx + Math.cos(theta) * r, cy + Math.sin(theta) * r);
+    ctx.rotate(theta);
+    ctx.beginPath();
+    ctx.moveTo(-0.035 * PX, 0);
+    ctx.lineTo(0, -0.018 * PX);
+    ctx.lineTo(0.035 * PX, 0);
+    ctx.lineTo(0, 0.018 * PX);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
   arc(1.98, 5);
-  arcText('WER LÜGT, ZAHLT DIE PIZZA', 2.08, 30, 6, { maxAngle: 0.5 * Math.PI, color: 'rgba(232, 200, 130, 0.55)' });
 
   // kleiner Stern beim Dealer
   drawStar(ctx, cx, cy + 0.3 * PX, 0.08 * PX, 0.12 * PX, null, 'rgba(216, 180, 106, 0.45)');

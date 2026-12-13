@@ -21,6 +21,12 @@ const SKINS = new Set(['kapitaen', 'hawaii', 'blechmann']);
 // Eigenes Gesicht: kleines Bild (wird im Browser verkleinert), nur im Arbeitsspeicher
 const MAX_FACE_BYTES = 200 * 1024;
 const FACE_DATA_URL = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/;
+// Glücksrad
+const MAX_WHEEL_ENTRIES = 24;
+const MAX_WHEEL_ENTRY_LENGTH = 32;
+const WHEEL_SPIN_MS = 6500; // inklusive Schubs des Dealers
+// Kick: so lange läuft die Höllen-Animation, bevor der Platz frei wird
+const KICK_ANIMATION_MS = Number(process.env.KICK_ANIMATION_MS) || 4000;
 
 // ---------------------------------------------------------------------------
 // Zufall (kryptografisch, damit niemand Muster findet)
@@ -105,6 +111,16 @@ function newRoomCode() {
 }
 
 const isConnected = (player) => player.sockets.size > 0;
+const isSeated = (player) => isConnected(player) && !player.kicked;
+const isSpinning = (room) => room.wheel.spin != null && Date.now() - room.wheel.spin.at < WHEEL_SPIN_MS;
+
+function cleanWheelText(text) {
+  return String(text ?? '')
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim().slice(0, MAX_WHEEL_ENTRY_LENGTH))
+    .filter(Boolean)
+    .slice(0, MAX_WHEEL_ENTRIES);
+}
 
 function publicState(room) {
   return {
@@ -113,13 +129,19 @@ function publicState(room) {
     round: room.round,
     phase: room.phase,
     settings: room.settings,
+    wheel: {
+      entries: room.wheel.entries,
+      // Alter der Drehung, damit später Dazukommende sofort den richtigen Stand sehen
+      spin: room.wheel.spin ? { ...room.wheel.spin, age: Date.now() - room.wheel.spin.at } : null,
+    },
     // Die gewürfelte Impostor-Anzahl ist bewusst NICHT enthalten.
     hue: room.hue,
     dealOrder: room.dealOrder,
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
-      connected: isConnected(p),
+      connected: isConnected(p) && !p.kicked,
+      kicked: p.kicked ? true : undefined,
       look: p.look ?? null,
       skin: p.skin ?? null,
       face: p.face?.version ?? null, // nur eine Versionsnummer; das Bild selbst kommt per HTTP
@@ -145,13 +167,14 @@ function broadcastAll() {
 
 function passHostIfNeeded(room) {
   const host = room.players.find((p) => p.id === room.hostId);
-  if (host && isConnected(host)) return;
-  const next = room.players.find(isConnected) ?? room.players[0];
+  if (host && isSeated(host)) return;
+  const next = room.players.find(isSeated) ?? room.players.find((p) => !p.kicked) ?? room.players[0];
   if (next) room.hostId = next.id;
 }
 
 function removePlayer(room, player) {
   clearTimeout(player.disconnectTimer);
+  clearTimeout(player.kickTimer);
   room.players = room.players.filter((p) => p !== player);
   if (room.players.length === 0) {
     rooms.delete(room.code);
@@ -174,7 +197,7 @@ function cleanId(id) {
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
-    if (!room.players.some(isConnected) && now - room.lastActivity > EMPTY_ROOM_TTL_MS) {
+    if (!room.players.some(isSeated) && now - room.lastActivity > EMPTY_ROOM_TTL_MS) {
       rooms.delete(room.code);
       console.log(`[${room.code}] Raum wegen Inaktivität geschlossen`);
     }
@@ -210,7 +233,7 @@ io.on('connection', (socket) => {
   const context = () => {
     const room = rooms.get(socket.data.code);
     const player = room?.players.find((p) => p.id === socket.data.playerId);
-    return room && player ? { room, player } : null;
+    return room && player && !player.kicked ? { room, player } : null;
   };
 
   const detach = () => {
@@ -250,7 +273,8 @@ io.on('connection', (socket) => {
       players: [],
       round: 0,
       phase: 'lobby',
-      settings: { impostorMin: 1, impostorMax: 1, revealTeammates: false, deck: firstDeck },
+      settings: { mode: 'cards', impostorMin: 1, impostorMax: 1, revealTeammates: false, deck: firstDeck },
+      wheel: { entries: [], spin: null, spins: 0 },
       hue: 0,
       dealOrder: [],
       lastImpostors: new Set(),
@@ -274,6 +298,11 @@ io.on('connection', (socket) => {
     if (!name) return ack({ error: 'Bitte gib einen Namen ein.' });
     if (!room) return ack({ error: `Raum ${code || '?'} gibt es nicht (mehr).` });
 
+    // Wer gerade in die Hölle gezogen wird, darf sofort neu rein (als neuer Spieler).
+    for (const p of room.players.filter((q) => q.kicked && (q.id === playerId || q.name.toLowerCase() === name.toLowerCase()))) {
+      removePlayer(room, p);
+    }
+    if (!rooms.has(room.code)) return ack({ error: `Raum ${code} gibt es nicht (mehr).` });
     let player = room.players.find((p) => p.id === playerId);
     if (!player) {
       const sameName = room.players.find((p) => p.name.toLowerCase() === name.toLowerCase());
@@ -370,6 +399,7 @@ io.on('connection', (socket) => {
       s.impostorMin = Math.min(s.impostorMin, s.impostorMax);
     }
     if (typeof payload?.revealTeammates === 'boolean') s.revealTeammates = payload.revealTeammates;
+    if ((payload?.mode === 'cards' || payload?.mode === 'wheel') && !isSpinning(room)) s.mode = payload.mode;
     if (typeof payload?.deck === 'string' && getDecks().has(payload.deck)) {
       room.settings.deck = payload.deck;
     }
@@ -442,8 +472,9 @@ io.on('connection', (socket) => {
     if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
     const { room, player } = ctx;
     if (room.hostId !== player.id) return reply({ error: 'Nur der Host kann austeilen.' });
+    if (room.settings.mode !== 'cards') return reply({ error: 'Erst in den Karten-Modus wechseln.' });
 
-    const participants = room.players.filter(isConnected);
+    const participants = room.players.filter(isSeated);
     if (participants.length < 2) return reply({ error: 'Es müssen mindestens 2 Spieler am Tisch sitzen.' });
 
     const decks = getDecks();
@@ -474,6 +505,76 @@ io.on('connection', (socket) => {
     broadcast(room);
     for (const p of participants) sendCard(room, p);
     reply({ ok: true });
+  });
+
+  // --- Glücksrad (nur Host) -------------------------------------------------
+  // Einträge kommen live beim Tippen, damit alle zusehen können.
+  socket.on('wheel:entries', (payload) => {
+    const ctx = context();
+    if (!ctx || ctx.room.hostId !== ctx.player.id || isSpinning(ctx.room)) return;
+    const entries = cleanWheelText(payload?.text);
+    const { wheel } = ctx.room;
+    if (entries.join('\n') === wheel.entries.join('\n')) return;
+    wheel.entries = entries;
+    wheel.spin = null; // altes Ergebnis passt nicht mehr zur Liste
+    broadcast(ctx.room);
+  });
+
+  socket.on('wheel:spin', (_payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
+    const { room, player } = ctx;
+    if (room.hostId !== player.id) return reply({ error: 'Nur der Host kann drehen.' });
+    if (room.settings.mode !== 'wheel') return reply({ error: 'Erst in den Glücksrad-Modus wechseln.' });
+    if (isSpinning(room)) return reply({ error: 'Das Rad dreht sich noch.' });
+    const { wheel } = room;
+    if (wheel.entries.length < 2) return reply({ error: 'Mindestens 2 Einträge nötig.' });
+    // Ergebnis bestimmt der Server; die Clients drehen nur zur gewünschten Stelle.
+    wheel.spins += 1;
+    wheel.spin = {
+      id: wheel.spins,
+      index: randomInt(wheel.entries.length),
+      offset: 0.15 + randomInt(700) / 1000, // Stelle innerhalb des Feldes (nicht genau auf der Linie)
+      turns: 5 + randomInt(3),
+      duration: WHEEL_SPIN_MS,
+      at: Date.now(),
+    };
+    console.log(`[${room.code}] Glücksrad gedreht`);
+    broadcast(room);
+    reply({ ok: true });
+  });
+
+  // --- Kick: ab in die Hölle (nur Host) -------------------------------------
+  socket.on('room:kick', (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
+    const { room, player } = ctx;
+    if (room.hostId !== player.id) return reply({ error: 'Nur der Host kann Leute rauswerfen.' });
+    const target = room.players.find((p) => p.id === payload?.playerId && !p.kicked);
+    if (!target) return reply({ error: 'Diese Person sitzt nicht (mehr) am Tisch.' });
+    if (target === player) return reply({ error: 'Du kannst dich nicht selbst rauswerfen.' });
+
+    target.kicked = true;
+    target.card = null;
+    clearTimeout(target.disconnectTimer);
+    // Die gekickte Person bekommt nur noch die Nachricht, keine Raum-Updates mehr.
+    io.to(`${room.code}:${target.id}`).emit('kicked', { by: player.name });
+    for (const id of target.sockets) {
+      const s = io.sockets.sockets.get(id);
+      if (!s) continue;
+      s.leave(room.code);
+      s.leave(`${room.code}:${target.id}`);
+      s.data = {};
+    }
+    target.sockets.clear();
+    console.log(`[${room.code}] Spieler rausgeworfen`);
+    broadcast(room); // alle anderen sehen die Animation
+    target.kickTimer = setTimeout(() => {
+      if (room.players.includes(target)) removePlayer(room, target);
+    }, KICK_ANIMATION_MS);
+    reply({ ok: true, name: target.name });
   });
 
   socket.on('disconnect', () => {

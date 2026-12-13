@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { HOLE_STENCIL } from './HellPit.jsx';
 
 /*
  * Casino-Raum um den Tisch: Teppich, holzvertäfelte Wände mit Tapete, Wandleuchten,
@@ -464,7 +465,14 @@ export default function Room({ onSecret }) {
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[W, W]} />
-        <meshStandardMaterial map={carpet} roughness={1} />
+        {/* Wo ein Höllenloch offen ist (Stencil-Wert gesetzt), wird kein Teppich gezeichnet */}
+        <meshStandardMaterial
+          map={carpet}
+          roughness={1}
+          stencilWrite
+          stencilRef={HOLE_STENCIL}
+          stencilFunc={THREE.NotEqualStencilFunc}
+        />
       </mesh>
       {/* Kassettendecke */}
       <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, HEIGHT, 0]}>

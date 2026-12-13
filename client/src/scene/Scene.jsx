@@ -7,6 +7,22 @@ import Seat from './Seat.jsx';
 import DealtCard from './DealtCard.jsx';
 import CameraRig from './CameraRig.jsx';
 import Room from './Room.jsx';
+import Wheel from './Wheel.jsx';
+import { useFrame } from '@react-three/fiber';
+import { useRef } from 'react';
+import { fx } from '../fx.js';
+
+// Rote Glut aus einem Höllenloch: immer vorhanden (sonst kompiliert three.js beim Kick alle Shader neu)
+function HellLight() {
+  const light = useRef();
+  useFrame(() => {
+    const h = fx.hell;
+    light.current.position.set(h.x, 0.35, h.z);
+    light.current.intensity = h.strength * 6;
+    h.strength *= 0.9; // verlischt, wenn kein Loch mehr nachliefert
+  });
+  return <pointLight ref={light} color="#ff4a14" intensity={0} distance={4.5} decay={1.6} />;
+}
 
 function Lamp() {
   return (
@@ -38,14 +54,27 @@ function Lamp() {
   );
 }
 
-export default function Scene({ room, playerId, card, held, flipRequest, onFlipped, dealStart, onCardClick, onLook, onSecret }) {
+export default function Scene({
+  room,
+  playerId,
+  card,
+  held,
+  flipRequest,
+  onFlipped,
+  dealStart,
+  onCardClick,
+  onLook,
+  onSecret,
+  fallStart = null,
+}) {
+  const wheelMode = room?.settings.mode === 'wheel';
   const players = room?.players ?? [];
   const angles = seatAngles(players.length);
   const angleOf = new Map(players.map((p, i) => [p.id, angles[i]]));
   const myAngle = room ? angleOf.get(playerId) : undefined;
 
   const dealt =
-    room?.phase === 'dealt'
+    room?.phase === 'dealt' && !wheelMode
       ? room.dealOrder.map((id, index) => ({ id, index, angle: angleOf.get(id) })).filter((d) => d.angle != null)
       : [];
 
@@ -61,18 +90,25 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
 
   return (
     <div className="scene">
-      <Canvas shadows dpr={[1, 2]} camera={{ fov: 55, near: 0.05, far: 60, position: [0, 3.4, 6] }}>
+      <Canvas shadows gl={{ stencil: true }} dpr={[1, 2]} camera={{ fov: 55, near: 0.05, far: 60, position: [0, 3.4, 6] }}>
         <color attach="background" args={['#07060a']} />
         <fog attach="fog" args={['#07060a', 9, 22]} />
         <ambientLight intensity={0.85} color="#8a90b8" />
         <hemisphereLight args={['#9aa4ff', '#3a2416', 0.55]} />
         <pointLight position={[0, 2.4, -3]} color="#ff5533" intensity={0.8} decay={0} distance={8} />
         <Lamp />
+        <HellLight />
 
         <Room onSecret={onSecret} />
 
         <Table spots={angles} />
-        <Dealer targets={dealt.map((d) => d.angle)} dealStart={dealStart} hue={room?.phase === 'dealt' ? room.hue ?? 0 : 0} />
+        <Dealer
+          targets={dealt.map((d) => d.angle)}
+          dealStart={dealStart}
+          hue={room?.phase === 'dealt' ? room.hue ?? 0 : 0}
+          spin={wheelMode ? room.wheel.spin : null}
+        />
+        <Wheel active={!!wheelMode} entries={room?.wheel.entries ?? []} spin={wheelMode ? room.wheel.spin : null} />
 
         {players.map((p) => (
           <Seat
@@ -102,7 +138,14 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
             onClick={onCardClick}
           />
         ))}
-        <CameraRig seatAngle={myAngle} onLook={onLook} lookEnabled={!held} holding={held} focus={focus} />
+        <CameraRig
+          seatAngle={myAngle}
+          onLook={onLook}
+          lookEnabled={!held && fallStart == null}
+          holding={held}
+          focus={focus}
+          fallStart={fallStart}
+        />
       </Canvas>
     </div>
   );

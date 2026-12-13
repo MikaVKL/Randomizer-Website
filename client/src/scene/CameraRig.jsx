@@ -12,6 +12,7 @@ import {
   polar,
 } from '../layout.js';
 import { socket } from '../socket.js';
+import { fx, sinkDepth } from '../fx.js';
 
 const EYE_HEIGHT = 1.52;
 const EYE_INSET = 0.12; // etwas Richtung Tisch, damit man nicht im eigenen Hocker sitzt
@@ -49,7 +50,7 @@ const curve = (n) => Math.sign(n) * Math.abs(n) ** 1.25;
  * eigene Karte gelenkt und leicht herangezoomt.
  * Die Blickrichtung wird gedrosselt an die Mitspieler gesendet.
  */
-export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holding = false, focus = null }) {
+export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holding = false, focus = null, fallStart = null }) {
   const { gl, size } = useThree();
   const target = useRef({ yaw: 0, pitch: 0 }); // wohin man schauen will
   const look = useRef({ yaw: 0, pitch: 0 }); // tatsächliche, weich nachgeführte Richtung
@@ -142,7 +143,10 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       target.current = { yaw: 0, pitch: 0 };
       zoom.current.wheel = 1;
     };
-    const isTyping = (e) => e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+    const isTyping = (e) =>
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement ||
+      e.target instanceof HTMLTextAreaElement;
     const onKeyDown = (e) => {
       if (isTyping(e)) return;
       const key = e.key.toLowerCase();
@@ -216,17 +220,22 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       t.pitch = clampPitch(t.pitch + tilt * KEY_SPEED * delta);
 
       const l = look.current;
+      // Gekickt: Man fällt ins Loch und schaut dabei nach oben zum Licht.
+      const fallT = fallStart == null ? null : (now - fallStart) / 1000;
+      const falling = fallT != null && fallT > 1.1;
       // Nach dem Austeilen kurz zur eigenen Karte schauen, danach übernimmt wieder die Maus.
-      const goalYaw = focusing ? 0 : t.yaw;
-      const goalPitch = focusing ? FOCUS_PITCH : t.pitch;
+      const goalYaw = falling ? 0 : focusing ? 0 : t.yaw;
+      const goalPitch = falling ? LOOK_MAX_PITCH : focusing ? FOCUS_PITCH : t.pitch;
       const follow = focusing ? 3.5 : FOLLOW;
       l.yaw = THREE.MathUtils.damp(l.yaw, goalYaw, follow, delta);
       l.pitch = THREE.MathUtils.damp(l.pitch, goalPitch, follow, delta);
 
       const breathe = Math.sin(clock.elapsedTime * 1.1) * 0.006;
-      tmp.pos.set(...polar(seatAngle, SEAT_RADIUS - EYE_INSET, EYE_HEIGHT + breathe));
+      const fall = fallT == null ? 0 : sinkDepth(fallT);
+      tmp.pos.set(...polar(seatAngle, SEAT_RADIUS - EYE_INSET, EYE_HEIGHT + breathe - fall));
+      const roll = fallT == null ? 0 : Math.sin(fallT * 9) * 0.12 * Math.min(1, fall * 2);
       // Blick zur Tischmitte entspricht yaw = Sitzwinkel (Kamera schaut entlang -z).
-      tmp.euler.set(LOOK_BASE_PITCH + l.pitch, seatAngle + l.yaw, 0, 'YXZ');
+      tmp.euler.set(LOOK_BASE_PITCH + l.pitch, seatAngle + l.yaw, roll, 'YXZ');
       tmp.quat.setFromEuler(tmp.euler);
 
       // Blickrichtung gedrosselt an die anderen senden (nur bei Änderung)
@@ -254,6 +263,13 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
     const k = 1 - Math.exp(-(seated ? 9 : 2.5) * delta);
     camera.position.lerp(tmp.pos, seated && camera.position.distanceTo(tmp.pos) < 0.5 ? 1 : k * 0.5 + 0.02);
     camera.quaternion.slerp(tmp.quat, seated ? Math.max(k, 0.25) : k);
+    // Erdbeben (z. B. wenn sich der Boden auftut)
+    if (now < fx.shakeUntil) {
+      const amp = fx.shakeAmp * Math.min(1, (fx.shakeUntil - now) / 500);
+      camera.position.x += (Math.random() - 0.5) * amp;
+      camera.position.y += (Math.random() - 0.5) * amp;
+      camera.position.z += (Math.random() - 0.5) * amp;
+    }
   });
 
   return null;

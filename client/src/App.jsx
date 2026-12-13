@@ -7,6 +7,7 @@ import Scene from './scene/Scene.jsx';
 import Landing from './ui/Landing.jsx';
 import Hud from './ui/Hud.jsx';
 import SecretMenu from './ui/SecretMenu.jsx';
+import Console from './ui/Console.jsx';
 
 function setUrlRoom(code) {
   const url = new URL(location.href);
@@ -21,6 +22,8 @@ export default function App() {
   const [card, setCard] = useState(null);
   const [connected, setConnected] = useState(socket.connected);
   const [secretOpen, setSecretOpen] = useState(false);
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [kicked, setKicked] = useState(null); // { at, by, code, name }
   const [peeking, setPeeking] = useState(false); // eigene Karte in der Bildschirmmitte
   const [flipRequest, setFlipRequest] = useState(0);
   const [flippedOnce, setFlippedOnce] = useState(false);
@@ -71,17 +74,30 @@ export default function App() {
       else enterRoom(res, name);
     };
     const onDisconnect = () => setConnected(false);
+    // Rausgeworfen: Raum vergessen (kein automatischer Rejoin), Höllenfahrt abspielen
+    const onKicked = ({ by }) => {
+      const code = getSavedRoom();
+      setSavedRoom(null);
+      setConsoleOpen(false);
+      setSecretOpen(false);
+      setKicked({ at: performance.now(), by: String(by ?? 'Der Host'), code, name: getSavedName() });
+      setRoom((r) =>
+        r ? { ...r, players: r.players.map((p) => (p.id === getPlayerId() ? { ...p, kicked: true } : p)) } : r,
+      );
+    };
 
     socket.on('room:state', onState);
     socket.on('card', setCard);
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
+    socket.on('kicked', onKicked);
     if (socket.connected) onConnect();
     return () => {
       socket.off('room:state', onState);
       socket.off('card', setCard);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
+      socket.off('kicked', onKicked);
     };
   }, [enterRoom, resetRoom]);
 
@@ -111,11 +127,19 @@ export default function App() {
   }, [holding]);
   const onFlipped = useCallback(() => setFlippedOnce(true), []);
 
-  // Leertaste: Karte holen/ablegen, F: umdrehen
+  const isHost = !!room && room.hostId === playerId && !kicked;
+  // Leertaste: Karte holen/ablegen, F: umdrehen, ^: Konsole (nur Host)
   useEffect(() => {
     const onKey = (e) => {
       const t = e.target;
-      if (t instanceof HTMLInputElement || t instanceof HTMLButtonElement || t instanceof HTMLSelectElement) return;
+      const typing =
+        t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement;
+      if (!typing && isHost && (e.code === 'Backquote' || e.key === '^' || e.key === 'Dead')) {
+        e.preventDefault();
+        setConsoleOpen((v) => !v);
+        return;
+      }
+      if (typing || t instanceof HTMLButtonElement) return;
       if (e.code === 'Space') {
         e.preventDefault();
         togglePeek();
@@ -125,7 +149,10 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [togglePeek, requestFlip]);
+  }, [togglePeek, requestFlip, isHost]);
+  useEffect(() => {
+    if (!isHost) setConsoleOpen(false);
+  }, [isHost]);
 
   // Mit der Maus geklickte Buttons nicht fokussiert lassen, sonst löst die Leertaste
   // (Karte aufnehmen) den zuletzt geklickten Button noch einmal aus, z. B. "Neu austeilen".
@@ -149,6 +176,15 @@ export default function App() {
     if (!res?.error) enterRoom(res, name);
     return res;
   };
+  const backFromHell = () => {
+    setKicked(null);
+    resetRoom();
+  };
+  const rejoin = async () => {
+    const k = kicked;
+    backFromHell();
+    if (k?.code && k?.name) await join(k.name, k.code);
+  };
   const leave = () => {
     socket.emit('room:leave');
     resetRoom();
@@ -168,9 +204,27 @@ export default function App() {
         onCardClick={togglePeek}
         onLook={onLook}
         onSecret={() => setSecretOpen(true)}
+        fallStart={kicked?.at ?? null}
       />
       {room && lookHint && <div className="look-hint">Maus bewegen (Handy: ziehen) zum Umschauen</div>}
-      {room ? (
+      {kicked ? (
+        <div className="hell-overlay">
+          <div className="hell-message">
+            <h2>Du wurdest in die Hölle gezogen.</h2>
+            <p>{kicked.by} hat dich vom Tisch geworfen.</p>
+            <div className="buttons">
+              <button className="secondary" onClick={backFromHell}>
+                Zum Start
+              </button>
+              {kicked.code && (
+                <button className="primary" onClick={rejoin}>
+                  Wieder hochklettern
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : room ? (
         <Hud
           room={room}
           playerId={playerId}
@@ -185,6 +239,7 @@ export default function App() {
       ) : (
         <Landing onCreate={create} onJoin={join} connected={connected} />
       )}
+      {room && isHost && consoleOpen && <Console room={room} onClose={() => setConsoleOpen(false)} />}
       {room && secretOpen && (
         <SecretMenu
           current={room.players.find((p) => p.id === playerId)?.skin ?? null}

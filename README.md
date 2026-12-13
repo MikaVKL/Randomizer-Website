@@ -49,6 +49,28 @@ Das baut die Seite, startet den Server und öffnet einen Cloudflare-Tunnel. In d
 
 **Neu austeilen** während einer Runde fragt vorher nach.
 
+### Glücksrad
+
+Unter **Einstellungen → Modus** wechselt der Host zwischen **Karten** und **Glücksrad**. Das Rad erscheint mit einer
+Rauchwolke vor dem Dealer. Der Host schreibt die Einträge (einer pro Zeile, bis zu 24) ins Feld, und alle sehen
+live, wie das Rad beschriftet wird. Mit **Drehen** gibt der Dealer dem Rad einen Schubs. Das Ergebnis bestimmt
+der Server, alle sehen dieselbe Drehung und am Ende das Gewinnerfeld. Die Liste bleibt beim Host gespeichert.
+
+### Befehlszeile (Host, Taste `^`)
+
+`^` öffnet und schließt die Befehlszeile (Esc schließt auch). Die Personen sind aus Sicht des Hosts nummeriert:
+**p1 ist der Host**, danach die anderen (die Nummern stehen beim Host in der Spielerliste).
+
+| Befehl | Wirkung |
+| --- | --- |
+| `/kick p3` oder `/kick Name` | Person in die Hölle ziehen lassen (darf sofort wieder beitreten) |
+| `/players` | Nummern anzeigen |
+| `/deal` | Karten (neu) austeilen |
+| `/cards`, `/wheel` | Modus wechseln |
+| `/spin` | Glücksrad drehen |
+| `/impostors 2` oder `/impostors 1-3` | Anzahl der Impostoren |
+| `/help` | alle Befehle |
+
 ### Geheimnis
 
 An der Bar stehen im obersten Regal drei Flaschen, die etwas stärker leuchten. Wer sie in der richtigen

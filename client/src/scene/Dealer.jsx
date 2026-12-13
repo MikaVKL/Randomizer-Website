@@ -13,6 +13,7 @@ import {
   dealYaw,
 } from '../layout.js';
 import { getCardBackTexture, hueRotateColor } from '../textures.js';
+import { spinElapsed } from '../wheelClock.js';
 
 // Spielzeugfigur im klassischen Klemmbaustein-Look (gelb / rot / blau), ohne Logo oder Markennamen.
 const PLASTIC = { roughness: 0.28, metalness: 0 };
@@ -46,6 +47,23 @@ function armPose(elapsed, yaws) {
   }
   const k = smooth(clamp01((s - (n - 1)) * (DEAL_INTERVAL / RETURN_TIME)));
   return { yaw: lerp(yaws[n - 1], 0, k), pitch: lerp(SWIPE_PITCH, REST_PITCH, k), dealing: k < 1 };
+}
+
+/** Schubs fürs Glücksrad: ausholen, seitlich über das Rad wischen, zurück. */
+const PUSH_SECONDS = 1.1;
+function pushPose(e) {
+  const reach = { yaw: 0.5, pitch: -1.85 };
+  const k = e / PUSH_SECONDS;
+  if (k < 0.36) {
+    const f = smooth(k / 0.36);
+    return { yaw: lerp(0, reach.yaw, f), pitch: lerp(REST_PITCH, reach.pitch, f) };
+  }
+  if (k < 0.56) {
+    const f = smooth((k - 0.36) / 0.2);
+    return { yaw: lerp(reach.yaw, -0.4, f), pitch: reach.pitch + 0.15 * Math.sin(Math.PI * f) };
+  }
+  const f = smooth(clamp01((k - 0.56) / 0.44));
+  return { yaw: lerp(-0.4, 0, f), pitch: lerp(reach.pitch, REST_PITCH, f) };
 }
 
 function Arm({ yawRef, pitchRef, side, children }) {
@@ -95,7 +113,7 @@ function Deck({ deckRef, hue }) {
   );
 }
 
-export default function Dealer({ targets, dealStart, hue = 0 }) {
+export default function Dealer({ targets, dealStart, hue = 0, spin = null }) {
   const head = useRef();
   const rightYaw = useRef();
   const rightPitch = useRef();
@@ -172,7 +190,11 @@ export default function Dealer({ targets, dealStart, hue = 0 }) {
   useFrame((state, delta) => {
     const time = state.clock.elapsedTime;
     const elapsed = (performance.now() - dealStart) / 1000;
-    const pose = armPose(elapsed, yaws);
+    let pose = armPose(elapsed, yaws);
+    const pushT = spin ? spinElapsed(spin) : null;
+    if (pushT != null && pushT >= 0 && pushT < PUSH_SECONDS) pose = { ...pushPose(pushT), dealing: true };
+    // Während sich das Rad dreht, schaut der Dealer gespannt hin
+    const watching = pushT != null && pushT < spin.duration / 1000 + 1.5;
     const idle = pose.dealing ? 0 : Math.sin(time * 1.4) * 0.04;
 
     rightYaw.current.rotation.y = pose.yaw;
@@ -183,7 +205,7 @@ export default function Dealer({ targets, dealStart, hue = 0 }) {
     leftYaw.current.rotation.y = -0.25;
     leftPitch.current.rotation.x = -0.35 + Math.sin(time * 0.9) * 0.05;
 
-    const headTarget = pose.dealing ? pose.yaw * 0.8 : Math.sin(time * 0.35) * 0.35;
+    const headTarget = pose.dealing ? pose.yaw * 0.8 : watching ? Math.sin(time * 0.8) * 0.08 : Math.sin(time * 0.35) * 0.35;
     head.current.rotation.y = THREE.MathUtils.damp(head.current.rotation.y, headTarget, 6, delta);
   });
 

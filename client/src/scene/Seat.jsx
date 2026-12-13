@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { CARD_W, LOOK_BASE_PITCH, SEAT_RADIUS, TABLE_TOP, hueFromString, polar } from '../layout.js';
 import { looks } from '../looks.js';
 import { SkinBody, SkinHead, makeSkinMats } from './skins.jsx';
+import HellPit from './HellPit.jsx';
+import { KICK_SECONDS, fx, gripAmount, holeOpen, shake, sinkDepth } from '../fx.js';
 
 /*
  * Spielerfigur im Anzug am eigenen Platz. Lokales Koordinatensystem: +z zeigt zum Tisch.
@@ -220,6 +222,13 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
   const leftArm = useRef();
   const rightArm = useRef();
   const pose = useRef({ hold: 0, monocle: 0 });
+  const sink = useRef();
+  // Kick: lokaler Startzeitpunkt der Höllenfahrt
+  const kickStart = useRef(null);
+  if (player.kicked && kickStart.current == null) kickStart.current = performance.now();
+  useEffect(() => {
+    if (player.kicked) shake(isMe ? 0.035 : 0.02, 1400);
+  }, [player.kicked, isMe]);
 
   const look = useMemo(() => {
     const h = hashString(player.name, 7);
@@ -265,15 +274,16 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     return { ...base, ...makeSkinMats(skinId) };
   }, [look, skinId]);
 
-  // Abwesende Spieler halb durchsichtig
+  // Abwesende Spieler halb durchsichtig (wer gerade gekickt wird, bleibt sichtbar)
+  const present = player.connected || !!player.kicked;
   useEffect(() => {
     for (const [key, material] of Object.entries(mats)) {
       if (key === 'glass' || key.startsWith('chair')) continue;
-      material.transparent = !player.connected;
-      material.opacity = player.connected ? 1 : 0.35;
+      material.transparent = !present;
+      material.opacity = present ? 1 : 0.35;
       material.needsUpdate = true;
     }
-  }, [mats, player.connected]);
+  }, [mats, present]);
   useEffect(() => () => Object.values(mats).forEach((material) => material.dispose()), [mats]);
 
   useFrame((_, rawDelta) => {
@@ -281,6 +291,23 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     if (!head.current || !leftArm.current || !rightArm.current) return;
     const state = player.connected ? looks.get(player.id) : null;
     const p = pose.current;
+    const now = performance.now();
+    const kickT = kickStart.current == null ? null : (now - kickStart.current) / 1000;
+    const depth = kickT == null ? 0 : sinkDepth(kickT);
+    const grip = kickT == null ? 0 : gripAmount(kickT);
+    if (sink.current) {
+      sink.current.position.y = -depth;
+      sink.current.visible = depth < 3.5;
+      // zappeln, solange er sich noch festhält
+      sink.current.rotation.z = kickT == null ? 0 : Math.sin(kickT * 23) * 0.06 * Math.min(1, depth * 6);
+    }
+    if (kickT != null && kickT < KICK_SECONDS + 0.5) {
+      const [wx, , wz] = polar(angle, SEAT_RADIUS);
+      // Glut-Licht des Lochs (in Richtung Tisch versetzt, wie das Loch selbst)
+      fx.hell.x = wx - Math.sin(angle) * 0.12;
+      fx.hell.z = wz - Math.cos(angle) * 0.12;
+      fx.hell.strength = holeOpen(kickT);
+    }
 
     if (!isMe) {
       const yaw = state ? state.yaw : 0;
@@ -300,7 +327,6 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     head.current.updateMatrix();
     body.current.updateMatrix();
     const holdTarget = isMe ? LAP_HAND : HOLD_HAND;
-    const now = performance.now();
     for (const [arm, side] of [
       [leftArm.current, 1],
       [rightArm.current, -1],
@@ -315,6 +341,14 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       if (side === -1 && p.monocle > 0.001) {
         tmp.b.copy(MONOCLE_GRIP).applyMatrix4(head.current.matrix);
         tmp.hand.lerp(tmp.b, p.monocle);
+      }
+      if (kickT != null && kickT > 0.4) {
+        // An der Tischkante festkrallen (bleibt in der Welt stehen, während der Körper sinkt) …
+        tmp.a.set(REST_HAND.x * side * 1.3, REST_HAND.y + depth, REST_HAND.z + 0.04);
+        // … danach nach oben ins Leere greifen
+        tmp.b.set(side * 0.3, 1.95 + Math.sin(kickT * 17 + side) * 0.06, 0.25);
+        tmp.b.lerp(tmp.a, grip);
+        tmp.hand.lerp(tmp.b, Math.min(1, (kickT - 0.4) * 4));
       }
       solveArm(arm, tmp.shoulder, tmp.hand, side);
     }
@@ -336,6 +370,8 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
 
   return (
     <group position={[x, 0, z]} rotation={[0, angle + Math.PI, 0]}>
+      {player.kicked && <HellPit start={kickStart.current} sparks={!isMe} />}
+      <group ref={sink}>
       {/* Stuhl mit Lehne */}
       <mesh position={[0, 0.6, -0.02]} material={mats.chairCushion} castShadow>
         <cylinderGeometry args={[0.24, 0.24, 0.08, 24]} />
@@ -466,7 +502,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
                 transparent
                 alphaTest={0.02}
                 roughness={0.7}
-                opacity={player.connected ? 1 : 0.35}
+                opacity={present ? 1 : 0.35}
               />
             </mesh>
           )}
@@ -505,7 +541,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
 
         </group>
 
-        {!isMe && !selfHolding && (
+        {!isMe && !selfHolding && !player.kicked && (
           <Html position={[0, 2.0, 0]} center zIndexRange={[10, 0]}>
             <div className={`nameplate ${player.connected ? '' : 'offline'}`}>
               {isHost && '👑 '}
@@ -513,6 +549,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
             </div>
           </Html>
         )}
+      </group>
       </group>
     </group>
   );

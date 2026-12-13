@@ -1,6 +1,58 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { socket, emitWithAck } from '../socket.js';
 import DeckEditor from './DeckEditor.jsx';
+import { numberedPlayers } from './Console.jsx';
+import { spinElapsed } from '../wheelClock.js';
+
+const WHEEL_KEY = 'impostorTable.wheelText';
+
+/** Läuft die Drehung noch, und welches Feld hat gewonnen (erst wenn sie steht)? */
+function useSpinState(spin) {
+  const [, force] = useState(0);
+  const elapsed = spin ? spinElapsed(spin) : null;
+  const done = spin != null && elapsed >= spin.duration / 1000;
+  useEffect(() => {
+    if (!spin || done) return undefined;
+    const timer = setTimeout(() => force((n) => n + 1), spin.duration - elapsed * 1000 + 30);
+    return () => clearTimeout(timer);
+  }, [spin, done, elapsed]);
+  return { spinning: spin != null && !done, winner: done ? spin.index : null };
+}
+
+/** Eingabefeld für die Glücksrad-Einträge (nur Host); wird beim Tippen live übertragen. */
+function WheelEditor({ entries, disabled }) {
+  const [text, setText] = useState(() => localStorage.getItem(WHEEL_KEY) ?? entries.join('\n'));
+  const timer = useRef(null);
+  const send = (value) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => socket.emit('wheel:entries', { text: value }), 120);
+  };
+  // Gespeicherte Liste beim Öffnen gleich aufs Rad bringen
+  useEffect(() => {
+    if (text.trim() && entries.length === 0) socket.emit('wheel:entries', { text });
+    return () => clearTimeout(timer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const lines = text.split('\n').filter((l) => l.trim()).length;
+  return (
+    <label className="wheel-editor">
+      <span className="muted">
+        Einträge fürs Rad, einer pro Zeile ({Math.min(lines, 24)}/24) · alle sehen live mit
+      </span>
+      <textarea
+        value={text}
+        rows={4}
+        disabled={disabled}
+        placeholder={'Pizza\nBurger\nSushi'}
+        onChange={(e) => {
+          setText(e.target.value);
+          localStorage.setItem(WHEEL_KEY, e.target.value);
+          send(e.target.value);
+        }}
+      />
+    </label>
+  );
+}
 
 const MAX_IMPOSTORS = 5;
 
@@ -20,11 +72,19 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
   const [editing, setEditing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const wheelMode = room.settings.mode === 'wheel';
+  const { spinning, winner } = useSpinState(wheelMode ? room.wheel.spin : null);
+  const spin = async () => {
+    setError('');
+    const res = await emitWithAck('wheel:spin');
+    if (res?.error) setError(res.error);
+  };
 
   const isHost = room.hostId === playerId;
   const host = room.players.find((p) => p.id === room.hostId);
   const connectedCount = room.players.filter((p) => p.connected).length;
-  const inRound = room.phase === 'dealt' && room.dealOrder.includes(playerId);
+  const inRound = !wheelMode && room.phase === 'dealt' && room.dealOrder.includes(playerId);
+  const numberOf = new Map(numberedPlayers(room).map((e) => [e.player.id, e.n]));
   const { impostorMin, impostorMax, revealTeammates } = room.settings;
   // Mehr als Spieler - 1 geht nicht; der Server begrenzt beim Austeilen genauso.
   const cap = Math.max(1, Math.min(MAX_IMPOSTORS, connectedCount - 1));
@@ -53,7 +113,20 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
   };
 
   let status;
-  if (room.phase === 'lobby') {
+  if (wheelMode) {
+    const n = room.wheel.entries.length;
+    status = spinning
+      ? 'Das Rad dreht sich …'
+      : winner != null
+        ? null
+        : n < 2
+          ? isHost
+            ? 'Schreib mindestens 2 Einträge fürs Rad.'
+            : `${host?.name ?? 'Der Host'} beschriftet das Rad …`
+          : isHost
+            ? 'Bereit? Dann dreh das Rad.'
+            : `Warte, bis ${host?.name ?? 'der Host'} dreht …`;
+  } else if (room.phase === 'lobby') {
     status = isHost ? 'Alle da? Dann teil die Karten aus.' : `Warte, bis ${host?.name ?? 'der Host'} austeilt …`;
   } else if (!inRound) {
     status = 'Diese Runde läuft schon. Ab der nächsten bist du dabei.';
@@ -85,8 +158,9 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
       <div className="panel players">
         <div className="muted">Am Tisch ({connectedCount})</div>
         <ul>
-          {room.players.map((p) => (
+          {room.players.filter((p) => !p.kicked).map((p) => (
             <li key={p.id} className={p.connected ? '' : 'offline'}>
+              {isHost && <span className="pnum">p{numberOf.get(p.id)}</span>}
               {p.id === room.hostId && <span title="Host">👑 </span>}
               {p.name}
               {p.id === playerId && <span className="muted"> (du)</span>}
@@ -98,16 +172,42 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
 
       <div className="hud-bottom">
         <div className="panel controls">
-          {room.phase === 'dealt' && (
+          {!wheelMode && room.phase === 'dealt' && (
             <div className="muted round-info">
               Runde {room.round} · {impostorText}
               {revealTeammates && ' · Impostoren kennen sich'}
             </div>
           )}
-          <div className="status">{status}</div>
+          {wheelMode && winner != null && room.wheel.entries[winner] != null && (
+            <div className="wheel-result">
+              <span className="muted">Das Rad sagt:</span>
+              <strong>{room.wheel.entries[winner]}</strong>
+            </div>
+          )}
+          {status && <div className="status">{status}</div>}
+          {isHost && wheelMode && !held && <WheelEditor entries={room.wheel.entries} disabled={spinning} />}
 
           {isHost && settingsOpen && !held && (
             <div className="round-settings">
+              <div className="mode-switch" role="group" aria-label="Modus">
+                <span className="muted">Modus</span>
+                <button
+                  className={`small ${!wheelMode ? 'active' : ''}`}
+                  disabled={spinning}
+                  onClick={() => setSettings({ mode: 'cards' })}
+                >
+                  🃏 Karten
+                </button>
+                <button
+                  className={`small ${wheelMode ? 'active' : ''}`}
+                  disabled={spinning}
+                  onClick={() => setSettings({ mode: 'wheel' })}
+                >
+                  🎡 Glücksrad
+                </button>
+              </div>
+              {!wheelMode && (
+                <>
               <Stepper
                 label="Impostoren min."
                 value={shownMin}
@@ -142,6 +242,9 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
               <div className="muted hint">
                 Liegen Min. und Max. auseinander, würfelt der Dealer die Anzahl jede Runde neu. Niemand erfährt sie.
               </div>
+                </>
+              )}
+              <div className="muted hint">Tipp: Mit ^ öffnest du die Befehlszeile (z. B. /kick p2).</div>
             </div>
           )}
 
@@ -160,23 +263,32 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
             )}
             {isHost && (
               <>
+                {wheelMode && (
+                  <button className="primary" disabled={spinning || room.wheel.entries.length < 2} onClick={spin}>
+                    {spinning ? 'Dreht …' : 'Drehen'}
+                  </button>
+                )}
                 <button className={`secondary ${settingsOpen ? 'active' : ''}`} onClick={() => setSettingsOpen((v) => !v)}>
                   Einstellungen
                 </button>
-                <button className="secondary" onClick={() => setEditing(true)}>
-                  Karten bearbeiten
-                </button>
-                <button
-                  className={inRound && hasCard ? 'secondary' : 'primary'}
-                  disabled={connectedCount < 2}
-                  onClick={requestDeal}
-                >
-                  {room.phase === 'lobby' ? 'Karten austeilen' : 'Neu austeilen'}
-                </button>
+                {!wheelMode && (
+                  <>
+                    <button className="secondary" onClick={() => setEditing(true)}>
+                      Karten bearbeiten
+                    </button>
+                    <button
+                      className={inRound && hasCard ? 'secondary' : 'primary'}
+                      disabled={connectedCount < 2}
+                      onClick={requestDeal}
+                    >
+                      {room.phase === 'lobby' ? 'Karten austeilen' : 'Neu austeilen'}
+                    </button>
+                  </>
+                )}
               </>
             )}
           </div>
-          {isHost && connectedCount < 2 && <div className="muted hint">Mindestens 2 Spieler nötig.</div>}
+          {isHost && !wheelMode && connectedCount < 2 && <div className="muted hint">Mindestens 2 Spieler nötig.</div>}
           {error && <div className="error">{error}</div>}
         </div>
       </div>
