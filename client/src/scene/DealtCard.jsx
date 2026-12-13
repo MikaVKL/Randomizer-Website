@@ -86,6 +86,7 @@ export default function DealtCard({ index, angle, card, mine, peeking, dealStart
     ? {
         onClick: (e) => {
           e.stopPropagation();
+          if (e.delta > 6) return; // war ein Umschau-Ziehen, kein Klick
           onClick();
         },
         onPointerOver: () => {

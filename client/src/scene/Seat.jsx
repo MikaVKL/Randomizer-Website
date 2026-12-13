@@ -19,7 +19,8 @@ export default function Seat({ player, angle, isHost, isMe }) {
         <meshStandardMaterial color="#1b1410" metalness={0.5} roughness={0.5} />
       </mesh>
 
-      <group>
+      {/* In der Ego-Perspektive sieht man sich selbst nicht. */}
+      <group visible={!isMe}>
           <mesh position={[0, 1.0, 0]} castShadow>
             <cylinderGeometry args={[0.17, 0.24, 0.7, 16]} />
             <meshStandardMaterial color={color} roughness={0.85} transparent opacity={opacity} />

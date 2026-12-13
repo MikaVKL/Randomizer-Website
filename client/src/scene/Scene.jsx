@@ -2,42 +2,12 @@ import { useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Sparkles } from '@react-three/drei';
 import * as THREE from 'three';
-import { polar, seatAngles } from '../layout.js';
+import { seatAngles } from '../layout.js';
 import Table from './Table.jsx';
 import Dealer from './Dealer.jsx';
 import Seat from './Seat.jsx';
 import DealtCard from './DealtCard.jsx';
-
-const LOOK_AT_SEATED = new THREE.Vector3(0, 0.9, 0.4);
-const LOOK_AT_ORBIT = new THREE.Vector3(0, 1.0, -0.2);
-
-function CameraRig({ seatAngle }) {
-  const look = useRef(new THREE.Vector3(0, 1, 0));
-  const goal = useRef(new THREE.Vector3());
-
-  useFrame(({ camera, size, clock }, delta) => {
-    const portrait = size.width < size.height;
-    const fov = portrait ? 70 : 55;
-    if (camera.fov !== fov) {
-      camera.fov = fov;
-      camera.updateProjectionMatrix();
-    }
-    let lookTarget;
-    if (seatAngle != null) {
-      goal.current.set(...polar(seatAngle, portrait ? 5.4 : 5.0, portrait ? 3.6 : 3.2));
-      lookTarget = LOOK_AT_SEATED;
-    } else {
-      const t = clock.elapsedTime * 0.07;
-      goal.current.set(Math.sin(t) * 6, 3.4, Math.cos(t) * 6);
-      lookTarget = LOOK_AT_ORBIT;
-    }
-    const k = 1 - Math.exp(-2.5 * delta);
-    camera.position.lerp(goal.current, k);
-    look.current.lerp(lookTarget, k);
-    camera.lookAt(look.current);
-  });
-  return null;
-}
+import CameraRig from './CameraRig.jsx';
 
 function Lamp() {
   const light = useRef();
@@ -76,7 +46,7 @@ function Lamp() {
   );
 }
 
-export default function Scene({ room, playerId, card, peeking, dealStart, onCardClick }) {
+export default function Scene({ room, playerId, card, peeking, dealStart, onCardClick, onLook }) {
   const players = room?.players ?? [];
   const angles = seatAngles(players.length);
   const angleOf = new Map(players.map((p, i) => [p.id, angles[i]]));
@@ -128,7 +98,7 @@ export default function Scene({ room, playerId, card, peeking, dealStart, onCard
         ))}
 
         <Sparkles count={70} scale={[9, 3.5, 9]} position={[0, 2, 0]} size={1.6} speed={0.15} opacity={0.35} color="#ffcf8a" />
-        <CameraRig seatAngle={myAngle} />
+        <CameraRig seatAngle={myAngle} onLook={onLook} />
       </Canvas>
     </div>
   );

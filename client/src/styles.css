@@ -140,3 +140,12 @@ button.danger { border-color: rgba(255, 120, 100, 0.45); color: #ffb3a8; }
   .editor-columns { grid-template-columns: 1fr; }
   .editor { padding: 14px; margin: 8px auto; }
 }
+
+.look-hint {
+  position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 5;
+  padding: 6px 14px; border-radius: 999px; font-size: 0.85rem; pointer-events: none;
+  background: rgba(0, 0, 0, 0.6); border: 1px solid var(--border); color: var(--text);
+  animation: hint-pulse 2.4s ease-in-out infinite;
+}
+@keyframes hint-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .look-hint { animation: none; } }

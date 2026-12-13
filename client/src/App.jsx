@@ -22,6 +22,11 @@ export default function App() {
   const [dealStart, setDealStart] = useState(-Infinity);
   const [cardReady, setCardReady] = useState(false);
   const lastRound = useRef(null);
+  const [lookHint, setLookHint] = useState(() => !localStorage.getItem('impostorTable.looked'));
+  const onLook = useCallback(() => {
+    localStorage.setItem('impostorTable.looked', '1');
+    setLookHint(false);
+  }, []);
 
   const enterRoom = useCallback((res, name) => {
     setSavedRoom(res.code);
@@ -129,7 +134,9 @@ export default function App() {
         peeking={peeking && canPeek}
         dealStart={dealStart}
         onCardClick={togglePeek}
+        onLook={onLook}
       />
+      {room && lookHint && <div className="look-hint">Ziehen (oder A/D, Pfeiltasten) zum Umschauen</div>}
       {room ? (
         <Hud
           room={room}
