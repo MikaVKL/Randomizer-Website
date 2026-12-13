@@ -55,6 +55,10 @@ An der Bar stehen im obersten Regal drei Flaschen, die etwas stärker leuchten. 
 Reihenfolge anklickt (von rechts nach links), öffnet das Hinterzimmer und kann eine geheime Figur wählen.
 Alle am Tisch sehen die gewählte Figur.
 
+Im Hinterzimmer kann man außerdem ein **eigenes Gesicht** hochladen (PNG, JPG oder WebP). Das Foto wird im Browser
+zugeschnitten (Zoom und Ausschnitt per Schieberegler), verkleinert und vorne auf den Kopf der normalen Figur gelegt.
+Es liegt nur im Arbeitsspeicher des Servers und ist nach dem Beenden weg.
+
 ### Steuerung
 
 | Aktion | Maus / Touch | Tastatur |

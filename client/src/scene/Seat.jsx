@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
@@ -177,8 +177,41 @@ function Hat({ type, mats }) {
   );
 }
 
-export default function Seat({ player, angle, isHost, isMe, selfHolding = false }) {
+// Eigenes Gesicht: Foto vom Server laden (die Versionsnummer steckt in der URL)
+function useFaceTexture(roomCode, playerId, version) {
+  const [texture, setTexture] = useState(null);
+  useEffect(() => {
+    if (version == null || !roomCode) {
+      setTexture(null);
+      return undefined;
+    }
+    let disposed = false;
+    let loaded = null;
+    new THREE.TextureLoader().load(`/face/${roomCode}/${encodeURIComponent(playerId)}?v=${version}`, (t) => {
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 4;
+      loaded = t;
+      if (disposed) t.dispose();
+      else setTexture(t);
+    });
+    return () => {
+      disposed = true;
+      loaded?.dispose();
+    };
+  }, [roomCode, playerId, version]);
+  return texture;
+}
+
+// Gewölbte Fläche vorne am Kopf (Kugelausschnitt): die Textur füllt genau diesen Ausschnitt.
+// Gesichtsmitte liegt bei phi = π/2 (Blickrichtung +z).
+const FACE_PHI = 1.9;
+const FACE_THETA_START = Math.PI * 0.2;
+const FACE_THETA = Math.PI * 0.6;
+
+export default function Seat({ player, angle, isHost, isMe, selfHolding = false, roomCode }) {
   const skinId = player.skin || null; // geheime Figur oder null
+  const faceTexture = useFaceTexture(roomCode, player.id, skinId ? null : player.face);
+  const photo = !!faceTexture;
   // Namensschilder liegen über dem 3D-Bild; beim Ansehen der eigenen Karte ausblenden.
   const [x, , z] = polar(angle, SEAT_RADIUS);
   const head = useRef();
@@ -422,8 +455,23 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false 
               <sphereGeometry args={[0.035, 10, 8]} />
             </mesh>
           ))}
+          {/* Eigenes Foto als Gesicht */}
+          {photo && (
+            <mesh scale={[0.95, 1.05, 1]}>
+              <sphereGeometry
+                args={[0.1585, 32, 24, Math.PI / 2 - FACE_PHI / 2, FACE_PHI, FACE_THETA_START, FACE_THETA]}
+              />
+              <meshStandardMaterial
+                map={faceTexture}
+                transparent
+                alphaTest={0.02}
+                roughness={0.7}
+                opacity={player.connected ? 1 : 0.35}
+              />
+            </mesh>
+          )}
           {/* Augen mit Pupillen und Brauen */}
-          {[-1, 1].map((side) => (
+          {!photo && [-1, 1].map((side) => (
             <group key={side} position={[side * 0.058, 0.035, 0.132]}>
               <mesh scale={[1, 1.15, 0.6]} material={mats.eyeWhite}>
                 <sphereGeometry args={[0.026, 12, 10]} />
@@ -437,11 +485,11 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false 
             </group>
           ))}
           {/* Nase */}
-          <mesh position={[0, -0.005, 0.158]} scale={[0.8, 1.1, 1]} material={mats.skin}>
+          {!photo && <mesh position={[0, -0.005, 0.158]} scale={[0.8, 1.1, 1]} material={mats.skin}>
             <sphereGeometry args={[0.024, 10, 8]} />
-          </mesh>
+          </mesh>}
           {/* Mund oder Schnurrbart */}
-          {look.mustache ? (
+          {photo ? null : look.mustache ? (
             <mesh position={[0, -0.05, 0.145]} rotation={[0, 0, Math.PI / 2]} scale={[0.45, 1, 0.5]} material={mats.hair}>
               <capsuleGeometry args={[0.018, 0.06, 4, 8]} />
             </mesh>
@@ -450,7 +498,8 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false 
               <boxGeometry args={[0.05, 0.008, 0.006]} />
             </mesh>
           )}
-          <Hat type={look.hat} mats={mats} />
+          {/* Bei Foto keine aufgesetzte Frisur (die Haare sind meist im Bild), Hüte bleiben */}
+          {!(photo && look.hat === 2) && <Hat type={look.hat} mats={mats} />}
             </>
           )}
 

@@ -12,6 +12,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/socket.io': { target: `http://localhost:${SERVER_PORT}`, ws: true },
+      '/face': { target: `http://localhost:${SERVER_PORT}` },
     },
   },
 });

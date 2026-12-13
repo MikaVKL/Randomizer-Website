@@ -18,6 +18,9 @@ const EMPTY_ROOM_TTL_MS = 15 * 60_000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 // Geheime Figuren (müssen zu client/src/scene/skins.jsx passen)
 const SKINS = new Set(['kapitaen', 'hawaii', 'blechmann']);
+// Eigenes Gesicht: kleines Bild (wird im Browser verkleinert), nur im Arbeitsspeicher
+const MAX_FACE_BYTES = 200 * 1024;
+const FACE_DATA_URL = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/;
 
 // ---------------------------------------------------------------------------
 // Zufall (kryptografisch, damit niemand Muster findet)
@@ -119,6 +122,7 @@ function publicState(room) {
       connected: isConnected(p),
       look: p.look ?? null,
       skin: p.skin ?? null,
+      face: p.face?.version ?? null, // nur eine Versionsnummer; das Bild selbst kommt per HTTP
     })),
     decks: [...getDecks().values()].map((d) => ({ id: d.id, name: d.name })),
   };
@@ -183,6 +187,15 @@ setInterval(() => {
 const app = express();
 const httpServer = createServer(app);
 const io = new Server(httpServer);
+
+// Gesichtsbild eines Spielers (nur wer Tischcode und Spieler-ID kennt)
+app.get('/face/:code/:playerId', (req, res) => {
+  const room = rooms.get(String(req.params.code).toUpperCase());
+  const player = room?.players.find((p) => p.id === req.params.playerId);
+  if (!player?.face) return res.status(404).end();
+  res.set('Cache-Control', 'private, max-age=31536000, immutable'); // URL enthält die Version
+  res.type(player.face.type).send(player.face.data);
+});
 
 if (existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
@@ -307,6 +320,26 @@ io.on('connection', (socket) => {
     const skin = payload?.skin;
     ctx.player.skin = typeof skin === 'string' && SKINS.has(skin) ? skin : null;
     broadcast(ctx.room);
+  });
+
+  // Eigenes Gesicht setzen (dataUrl) oder entfernen (null)
+  socket.on('player:face', (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
+    const { room, player } = ctx;
+    if (payload?.dataUrl == null) {
+      player.face = null;
+      broadcast(room);
+      return reply({ ok: true });
+    }
+    const match = typeof payload.dataUrl === 'string' ? FACE_DATA_URL.exec(payload.dataUrl) : null;
+    if (!match) return reply({ error: 'Bitte ein PNG-, JPG- oder WebP-Bild wählen.' });
+    const data = Buffer.from(match[2], 'base64');
+    if (data.length > MAX_FACE_BYTES) return reply({ error: 'Das Bild ist zu groß.' });
+    player.face = { type: `image/${match[1]}`, data, version: (player.face?.version ?? 0) + 1 };
+    broadcast(room);
+    reply({ ok: true });
   });
 
   socket.on('room:leave', () => {

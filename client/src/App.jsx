@@ -186,7 +186,11 @@ export default function App() {
         <Landing onCreate={create} onJoin={join} connected={connected} />
       )}
       {room && secretOpen && (
-        <SecretMenu current={room.players.find((p) => p.id === playerId)?.skin ?? null} onClose={() => setSecretOpen(false)} />
+        <SecretMenu
+          current={room.players.find((p) => p.id === playerId)?.skin ?? null}
+          hasFace={room.players.find((p) => p.id === playerId)?.face != null}
+          onClose={() => setSecretOpen(false)}
+        />
       )}
       {!connected && <div className="banner">Keine Verbindung zum Server, verbinde neu …</div>}
     </>

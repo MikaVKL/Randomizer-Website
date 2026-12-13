@@ -82,6 +82,7 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
             isHost={p.id === room.hostId}
             isMe={p.id === playerId}
             selfHolding={held}
+            roomCode={room.code}
           />
         ))}
 
