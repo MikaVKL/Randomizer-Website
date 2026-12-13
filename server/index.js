@@ -51,7 +51,7 @@ function drawPile(list) {
   };
 }
 
-function buildCards(deck, impostors, participants) {
+function buildCards(deck, impostors, participants, revealTeammates) {
   const draw = {
     impostor: drawPile(deck.effects.filter((e) => e.role === 'impostor')),
     innocent: drawPile(deck.effects.filter((e) => e.role === 'innocent')),
@@ -66,6 +66,9 @@ function buildCards(deck, impostors, participants) {
     const role = impostors.has(self) ? 'impostor' : 'innocent';
     const withEffect = hasEffects[role] && randomInt(1000) < deck.effectChance * 1000;
     const effect = withEffect ? draw[role]() : null;
+    // Optional: Impostoren sehen, wer noch Impostor ist (geht nur an die Impostoren selbst).
+    const teammates =
+      role === 'impostor' && revealTeammates ? [...impostors].filter((p) => p !== self).map((p) => p.name) : null;
     cards.set(self, {
       role,
       title: role === 'impostor' ? deck.impostorTitle : deck.innocentTitle,
@@ -76,6 +79,7 @@ function buildCards(deck, impostors, participants) {
         : role === 'impostor'
           ? deck.impostorDefault
           : deck.innocentDefault,
+      teammates,
     });
   }
   return cards;
@@ -104,7 +108,8 @@ function publicState(room) {
     round: room.round,
     phase: room.phase,
     settings: room.settings,
-    impostorCount: room.impostorCount,
+    // Die gewürfelte Impostor-Anzahl ist bewusst NICHT enthalten.
+    hue: room.hue,
     dealOrder: room.dealOrder,
     players: room.players.map((p) => ({ id: p.id, name: p.name, connected: isConnected(p), look: p.look ?? null })),
     decks: [...getDecks().values()].map((d) => ({ id: d.id, name: d.name })),
@@ -224,8 +229,8 @@ io.on('connection', (socket) => {
       players: [],
       round: 0,
       phase: 'lobby',
-      settings: { impostors: 1, deck: firstDeck },
-      impostorCount: 0,
+      settings: { impostorMin: 1, impostorMax: 1, revealTeammates: false, deck: firstDeck },
+      hue: 0,
       dealOrder: [],
       lastImpostors: new Set(),
       lastActivity: Date.now(),
@@ -282,6 +287,7 @@ io.on('connection', (socket) => {
       yaw: Math.min(2, Math.max(-2, yaw)),
       pitch: Math.min(1.5, Math.max(-1.5, pitch)),
       holding: payload?.holding === true && room.phase === 'dealt' && !!player.card,
+      zoom: payload?.zoom === true,
     };
     socket.to(room.code).volatile.emit('look', { id: player.id, ...player.look });
   });
@@ -297,10 +303,20 @@ io.on('connection', (socket) => {
     const ctx = context();
     if (!ctx || ctx.room.hostId !== ctx.player.id) return;
     const { room } = ctx;
-    const impostors = Number(payload?.impostors);
-    if (Number.isInteger(impostors)) {
-      room.settings.impostors = Math.min(MAX_IMPOSTORS, Math.max(1, impostors));
+    const s = room.settings;
+    const clampCount = (v) => Math.min(MAX_IMPOSTORS, Math.max(0, v));
+    const min = Number(payload?.impostorMin);
+    const max = Number(payload?.impostorMax);
+    // Minimum und Maximum schieben sich gegenseitig, damit immer min <= max gilt.
+    if (Number.isInteger(min)) {
+      s.impostorMin = clampCount(min);
+      s.impostorMax = Math.max(s.impostorMax, s.impostorMin);
     }
+    if (Number.isInteger(max)) {
+      s.impostorMax = clampCount(max);
+      s.impostorMin = Math.min(s.impostorMin, s.impostorMax);
+    }
+    if (typeof payload?.revealTeammates === 'boolean') s.revealTeammates = payload.revealTeammates;
     if (typeof payload?.deck === 'string' && getDecks().has(payload.deck)) {
       room.settings.deck = payload.deck;
     }
@@ -381,11 +397,14 @@ io.on('connection', (socket) => {
     const deck = decks.get(room.settings.deck) ?? decks.values().next().value;
     if (!deck) return reply({ error: 'Kein gültiges Kartenset gefunden.' });
 
-    const impostorCount = Math.min(room.settings.impostors, participants.length - 1);
+    // Anzahl pro Runde zufällig zwischen Minimum und Maximum (höchstens Spieler - 1)
+    const max = Math.min(room.settings.impostorMax, participants.length - 1);
+    const min = Math.min(room.settings.impostorMin, max);
+    const impostorCount = min + randomInt(max - min + 1);
     // Wer letzte Runde Impostor war, wird seltener erneut gezogen (Gewicht 1 statt 3).
     const impostors = pickWeighted(participants, impostorCount, (p) => (room.lastImpostors.has(p.id) ? 1 : 3));
 
-    const cards = buildCards(deck, impostors, participants);
+    const cards = buildCards(deck, impostors, participants, room.settings.revealTeammates);
     for (const p of room.players) {
       p.card = cards.get(p) ?? null;
       if (p.look) p.look.holding = false;
@@ -394,7 +413,7 @@ io.on('connection', (socket) => {
     room.lastImpostors = new Set([...impostors].map((p) => p.id));
     room.round += 1;
     room.phase = 'dealt';
-    room.impostorCount = impostorCount;
+    room.hue = randomInt(360); // gemeinsame Kartenfarbe dieser Runde
     room.dealOrder = participants.map((p) => p.id);
 
     // Bewusst ohne Rollen: Die Konsole des Hosts verrät nichts.

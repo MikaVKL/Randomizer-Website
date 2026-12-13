@@ -38,6 +38,16 @@ Das baut die Seite, startet den Server und öffnet einen Cloudflare-Tunnel. In d
 1. Öffne den Link selbst, gib deinen Namen ein und klicke auf **Neuen Tisch eröffnen**.
 2. Klicke auf **Einladungslink** und schick ihn deinen Freunden. Sie landen direkt an deinem Tisch.
 3. Wenn alle sitzen: **Karten austeilen**. Der Dealer wischt das Deck über den Tisch, jeder bekommt eine Karte.
+   Jede Runde haben alle Karten eine neue gemeinsame Farbe.
+
+### Runden-Einstellungen (Host, Button **Einstellungen**)
+
+- **Impostoren min./max.**: Liegen beide auseinander (z. B. 0 bis 3), würfelt der Dealer die Anzahl jede Runde neu.
+  Niemand erfährt sie, auch der Host nicht. Es gibt höchstens Spieler − 1 Impostoren.
+- **Impostoren sehen sich gegenseitig**: Impostoren sehen auf ihrer Karte, wer noch Impostor ist.
+- Kartenset auswählen (wenn es mehrere gibt).
+
+**Neu austeilen** während einer Runde fragt vorher nach.
 
 ### Steuerung
 
@@ -45,7 +55,7 @@ Das baut die Seite, startet den Server und öffnet einen Cloudflare-Tunnel. In d
 |---|---|---|
 | Umschauen | Maus bewegen (Blick folgt dem Cursor) / Handy: ziehen | A/D, W/S oder Pfeiltasten |
 | Wieder geradeaus schauen | Maus in die Mitte / Handy: Doppeltipp | – |
-| Zoomen | Mausrad oder rechte Maustaste halten / Handy: zwei Finger auseinander | – |
+| Zoomen (deine Figur hebt ein Monokel) | Mausrad oder rechte Maustaste halten / Handy: zwei Finger auseinander | – |
 | Eigene Karte aufnehmen / ablegen | Klick auf die Karte | Leertaste |
 | Karte umdrehen (wenn aufgenommen) | Seitlich ziehen, über die Hälfte schnappt sie um | F |
 
@@ -54,7 +64,8 @@ Der Link ändert sich bei jedem Start. Beenden mit `Strg + C`.
 Ohne `cloudflared` läuft der Tisch nur lokal unter `http://localhost:3000`.
 Im selben WLAN geht auch `http://<deine-PC-IP>:3000`.
 
-Die anderen sehen, wohin du schaust und ob du gerade deine Karte hochhältst (natürlich nur die Rückseite).
+Die anderen sehen, wohin du schaust, ob du gerade deine Karte in den Händen hältst (natürlich nur die Rückseite)
+und ob du zoomst (Monokel).
 Dafür werden pro Spieler höchstens etwa 10 kleine Updates pro Sekunde gesendet, und nur, wenn sich der Blick ändert
 (rund 1 KB/s). Die anderen Browser interpolieren dazwischen, deshalb wirkt es flüssig.
 

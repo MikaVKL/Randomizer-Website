@@ -54,7 +54,8 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
   const target = useRef({ yaw: 0, pitch: 0 }); // wohin man schauen will
   const look = useRef({ yaw: 0, pitch: 0 }); // tatsächliche, weich nachgeführte Richtung
   const keys = useRef(new Set());
-  const sent = useRef({ yaw: 99, pitch: 99, holding: false, at: 0 });
+  const sent = useRef({ yaw: 99, pitch: 99, holding: false, zoom: false, at: 0 });
+  const monocle = useRef(0);
   const zoom = useRef({ wheel: 1, rightHeld: false, current: 1 });
   const focusRef = useRef(focus);
   focusRef.current = focus;
@@ -193,6 +194,14 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       zoomTarget = Math.max(z.wheel, z.rightHeld ? HOLD_ZOOM : 1, focusing ? FOCUS_ZOOM : 1);
     }
     z.current = THREE.MathUtils.damp(z.current, zoomTarget, focusing ? 2.5 : 8, delta);
+    // Selbst gezoomt (nicht der automatische Blick zur Karte): Figur hebt ein Monokel,
+    // in der eigenen Ansicht erscheint der Monokel-Rand.
+    const zooming = seated && !holding && (z.wheel > 1.15 || z.rightHeld);
+    const m = THREE.MathUtils.damp(monocle.current, zooming ? Math.min(1, (z.current - 1) / 0.35) : 0, 10, delta);
+    if (Math.abs(m - monocle.current) > 0.002 || (m === 0) !== (monocle.current === 0)) {
+      monocle.current = m < 0.01 ? 0 : m;
+      document.documentElement.style.setProperty('--monocle', monocle.current.toFixed(3));
+    }
 
     const portrait = size.width < size.height;
     const baseFov = seated ? (portrait ? 85 : 68) : portrait ? 70 : 55;
@@ -230,12 +239,16 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       // Blickrichtung gedrosselt an die anderen senden (nur bei Änderung)
       const s = sent.current;
       const changed =
-        Math.abs(s.yaw - l.yaw) > SEND_THRESHOLD || Math.abs(s.pitch - l.pitch) > SEND_THRESHOLD || s.holding !== holding;
+        Math.abs(s.yaw - l.yaw) > SEND_THRESHOLD ||
+        Math.abs(s.pitch - l.pitch) > SEND_THRESHOLD ||
+        s.holding !== holding ||
+        s.zoom !== zooming ||
+        now - s.at > 2000; // gelegentlich auffrischen, falls ein Update unterwegs verloren ging
       if (changed && now - s.at > SEND_INTERVAL && socket.connected) {
         const yaw = Math.round(l.yaw * 100) / 100;
         const pitch = Math.round(l.pitch * 100) / 100;
-        socket.volatile.emit('look', { yaw, pitch, holding });
-        sent.current = { yaw, pitch, holding, at: now };
+        socket.volatile.emit('look', { yaw, pitch, holding, zoom: zooming });
+        sent.current = { yaw, pitch, holding, zoom: zooming, at: now };
       }
     } else {
       const t = clock.elapsedTime * 0.07;

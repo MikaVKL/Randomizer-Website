@@ -18,20 +18,33 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   const isHost = room.hostId === playerId;
   const host = room.players.find((p) => p.id === room.hostId);
   const connectedCount = room.players.filter((p) => p.connected).length;
   const inRound = room.phase === 'dealt' && room.dealOrder.includes(playerId);
-  const maxImpostors = Math.max(1, Math.min(MAX_IMPOSTORS, connectedCount - 1));
+  const { impostorMin, impostorMax, revealTeammates } = room.settings;
+  // Mehr als Spieler - 1 geht nicht; der Server begrenzt beim Austeilen genauso.
+  const cap = Math.max(1, Math.min(MAX_IMPOSTORS, connectedCount - 1));
+  const shownMax = Math.min(impostorMax, cap);
+  const shownMin = Math.min(impostorMin, shownMax);
+  const impostorText =
+    shownMin === shownMax
+      ? `${shownMax} ${shownMax === 1 ? 'Impostor' : 'Impostoren'}`
+      : `${shownMin}–${shownMax} Impostoren (geheim)`;
   const inviteLink = `${location.origin}/?room=${room.code}`;
 
   const deal = async () => {
     setError('');
+    setConfirming(false);
     const res = await emitWithAck('round:deal');
     if (res?.error) setError(res.error);
   };
-  const setImpostors = (n) => socket.emit('room:settings', { impostors: n });
+  const setSettings = (patch) => socket.emit('room:settings', patch);
+  // Läuft schon eine Runde, erst nachfragen.
+  const requestDeal = () => (room.phase === 'dealt' ? setConfirming(true) : deal());
   const copyLink = async () => {
     if (await copyText(inviteLink)) {
       setCopied(true);
@@ -87,10 +100,50 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
         <div className="panel controls">
           {room.phase === 'dealt' && (
             <div className="muted round-info">
-              Runde {room.round} · {room.impostorCount} Impostor
+              Runde {room.round} · {impostorText}
+              {revealTeammates && ' · Impostoren kennen sich'}
             </div>
           )}
           <div className="status">{status}</div>
+
+          {isHost && settingsOpen && !held && (
+            <div className="round-settings">
+              <Stepper
+                label="Impostoren min."
+                value={shownMin}
+                min={0}
+                max={cap}
+                onChange={(v) => setSettings({ impostorMin: v })}
+              />
+              <Stepper
+                label="max."
+                value={shownMax}
+                min={0}
+                max={cap}
+                onChange={(v) => setSettings({ impostorMax: v })}
+              />
+              <label className="check" title="Wer Impostor ist, sieht auf seiner Karte die anderen Impostoren">
+                <input
+                  type="checkbox"
+                  checked={revealTeammates}
+                  onChange={(e) => setSettings({ revealTeammates: e.target.checked })}
+                />
+                Impostoren sehen sich gegenseitig
+              </label>
+              {room.decks.length > 1 && (
+                <select value={room.settings.deck ?? ''} onChange={(e) => setSettings({ deck: e.target.value })}>
+                  {room.decks.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div className="muted hint">
+                Liegen Min. und Max. auseinander, würfelt der Dealer die Anzahl jede Runde neu. Niemand erfährt sie.
+              </div>
+            </div>
+          )}
 
           <div className="buttons">
             {inRound && hasCard && (
@@ -107,43 +160,16 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
             )}
             {isHost && (
               <>
-                <div className="stepper" title="Anzahl Impostoren">
-                  <span className="muted">Impostoren</span>
-                  <button
-                    className="small"
-                    disabled={room.settings.impostors <= 1}
-                    onClick={() => setImpostors(room.settings.impostors - 1)}
-                  >
-                    −
-                  </button>
-                  <strong>{Math.min(room.settings.impostors, maxImpostors)}</strong>
-                  <button
-                    className="small"
-                    disabled={room.settings.impostors >= maxImpostors}
-                    onClick={() => setImpostors(room.settings.impostors + 1)}
-                  >
-                    +
-                  </button>
-                </div>
-                {room.decks.length > 1 && (
-                  <select
-                    value={room.settings.deck ?? ''}
-                    onChange={(e) => socket.emit('room:settings', { deck: e.target.value })}
-                  >
-                    {room.decks.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <button className={`secondary ${settingsOpen ? 'active' : ''}`} onClick={() => setSettingsOpen((v) => !v)}>
+                  Einstellungen
+                </button>
                 <button className="secondary" onClick={() => setEditing(true)}>
                   Karten bearbeiten
                 </button>
                 <button
                   className={inRound && hasCard ? 'secondary' : 'primary'}
                   disabled={connectedCount < 2}
-                  onClick={deal}
+                  onClick={requestDeal}
                 >
                   {room.phase === 'lobby' ? 'Karten austeilen' : 'Neu austeilen'}
                 </button>
@@ -155,6 +181,37 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
         </div>
       </div>
       {editing && isHost && <DeckEditor room={room} onClose={() => setEditing(false)} />}
+      {confirming && (
+        <div className="overlay modal-backdrop" onClick={() => setConfirming(false)}>
+          <div className="panel confirm" onClick={(e) => e.stopPropagation()}>
+            <h2>Neu austeilen?</h2>
+            <p className="muted">Die aktuelle Runde endet und alle bekommen neue Karten.</p>
+            <div className="buttons">
+              <button className="secondary" onClick={() => setConfirming(false)} autoFocus>
+                Abbrechen
+              </button>
+              <button className="primary" onClick={deal}>
+                Ja, neu austeilen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Stepper({ label, value, min, max, onChange }) {
+  return (
+    <div className="stepper">
+      <span className="muted">{label}</span>
+      <button className="small" disabled={value <= min} onClick={() => onChange(value - 1)}>
+        −
+      </button>
+      <strong>{value}</strong>
+      <button className="small" disabled={value >= max} onClick={() => onChange(value + 1)}>
+        +
+      </button>
     </div>
   );
 }

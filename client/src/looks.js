@@ -2,11 +2,11 @@
 // häufigen Updates keine Neu-Renderings auslösen; die 3D-Szene liest sie pro Frame.
 import { socket } from './socket.js';
 
-/** @type {Map<string, { yaw: number, pitch: number, holding: boolean }>} */
+/** @type {Map<string, { yaw: number, pitch: number, holding: boolean, zoom: boolean }>} */
 export const looks = new Map();
 
-socket.on('look', ({ id, yaw, pitch, holding }) => {
-  looks.set(id, { yaw, pitch, holding });
+socket.on('look', ({ id, yaw, pitch, holding, zoom }) => {
+  looks.set(id, { yaw, pitch, holding, zoom });
 });
 
 /** Stand aus dem Raumzustand übernehmen (z. B. nach Beitritt). */

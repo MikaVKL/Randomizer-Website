@@ -12,7 +12,7 @@ import {
   SWIPE_PITCH,
   dealYaw,
 } from '../layout.js';
-import { getCardBackTexture } from '../textures.js';
+import { getCardBackTexture, hueRotateColor } from '../textures.js';
 
 // Spielzeugfigur im klassischen Klemmbaustein-Look (gelb / rot / blau), ohne Logo oder Markennamen.
 const PLASTIC = { roughness: 0.28, metalness: 0 };
@@ -76,12 +76,12 @@ function Arm({ yawRef, pitchRef, side, children }) {
 }
 
 /** Kartendeck in der Hand: oben die Rückseite, Seiten hell. */
-function Deck({ deckRef }) {
+function Deck({ deckRef, hue }) {
   const materials = useMemo(() => {
-    const side = new THREE.MeshStandardMaterial({ color: '#dcdcf4', roughness: 0.6 });
-    const top = new THREE.MeshStandardMaterial({ map: getCardBackTexture(), roughness: 0.5 });
+    const side = new THREE.MeshStandardMaterial({ color: hueRotateColor('#dcdcf4', hue), roughness: 0.6 });
+    const top = new THREE.MeshStandardMaterial({ map: getCardBackTexture(hue), roughness: 0.5 });
     return [side, side, top, side, side, side];
-  }, []);
+  }, [hue]);
   return (
     <mesh ref={deckRef} material={materials} castShadow>
       <boxGeometry args={[CARD_W, 0.035, CARD_H]} />
@@ -89,7 +89,7 @@ function Deck({ deckRef }) {
   );
 }
 
-export default function Dealer({ targets, dealStart }) {
+export default function Dealer({ targets, dealStart, hue = 0 }) {
   const head = useRef();
   const rightYaw = useRef();
   const rightPitch = useRef();
@@ -211,7 +211,7 @@ export default function Dealer({ targets, dealStart }) {
       </group>
 
       <Arm yawRef={rightYaw} pitchRef={rightPitch} side={1}>
-        <Deck deckRef={deck} />
+        <Deck deckRef={deck} hue={hue} />
       </Arm>
       <Arm yawRef={leftYaw} pitchRef={leftPitch} side={-1} />
     </group>

@@ -166,6 +166,69 @@ function makeGlow(color) {
   });
 }
 
+// Kassettendecke aus dunklem Holz mit Messingrand je Feld
+function makeCeiling() {
+  return canvasTexture(
+    256,
+    256,
+    (ctx, w) => {
+      ctx.fillStyle = '#2a1a11';
+      ctx.fillRect(0, 0, w, w);
+      const inset = 26;
+      const g = ctx.createLinearGradient(0, inset, 0, w - inset);
+      g.addColorStop(0, '#3f2a1c');
+      g.addColorStop(1, '#2f1f15');
+      ctx.fillStyle = g;
+      ctx.fillRect(inset, inset, w - 2 * inset, w - 2 * inset);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(inset, inset, w - 2 * inset, w - 2 * inset);
+      ctx.strokeStyle = 'rgba(190, 145, 70, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(inset + 10, inset + 10, w - 2 * inset - 20, w - 2 * inset - 20);
+      ctx.fillStyle = 'rgba(190, 145, 70, 0.35)';
+      ctx.beginPath();
+      ctx.arc(w / 2, w / 2, 10, 0, Math.PI * 2);
+      ctx.fill();
+      noise(ctx, w, w, 16);
+    },
+    (HALF * 2) / 1.6,
+    (HALF * 2) / 1.6,
+  );
+}
+
+const PENDANTS = [
+  [-4.9, 0.6],
+  [4.9, 0.6],
+  [-3.6, 4.9],
+  [3.6, 4.9],
+];
+
+function Pendant({ position, glow }) {
+  const y = 2.35;
+  return (
+    <group position={position}>
+      <mesh position={[0, (HEIGHT + y) / 2, 0]}>
+        <cylinderGeometry args={[0.006, 0.006, HEIGHT - y]} />
+        <meshBasicMaterial color="#111" />
+      </mesh>
+      <mesh position={[0, y, 0]}>
+        <coneGeometry args={[0.32, 0.22, 20, 1, true]} />
+        <meshStandardMaterial color="#1d3a2c" metalness={0.5} roughness={0.4} side={THREE.DoubleSide} />
+      </mesh>
+      <mesh position={[0, y - 0.08, 0]}>
+        <sphereGeometry args={[0.06, 12, 12]} />
+        <meshBasicMaterial color="#ffd9a0" toneMapped={false} />
+      </mesh>
+      {/* Lichtkegel auf dem Nebentisch */}
+      <mesh position={[0, 0.9, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[2.2, 2.2]} />
+        <meshBasicMaterial map={glow} transparent opacity={0.35} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
 function Wall({ position, rotation, width }) {
   const texture = useMemo(() => {
     const t = makeWall();
@@ -191,7 +254,8 @@ function Sconce({ position, rotationY, glow }) {
         <cylinderGeometry args={[0.07, 0.11, 0.16, 16, 1, true]} />
         <meshBasicMaterial color="#ffcf8a" toneMapped={false} side={THREE.DoubleSide} />
       </mesh>
-      <mesh position={[0, 0.12, 0.06]}>
+      {/* Lichtschein direkt auf der Wand (hinter der Halterung, damit nichts flimmert) */}
+      <mesh position={[0, 0.12, 0.004]}>
         <planeGeometry args={[1.5, 1.5]} />
         <meshBasicMaterial map={glow} transparent opacity={0.55} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
       </mesh>
@@ -298,8 +362,8 @@ function BackgroundTable({ position }) {
 }
 
 export default function Room() {
-  const { carpet, warmGlow } = useMemo(
-    () => ({ carpet: makeCarpet(), warmGlow: makeGlow('rgba(255, 190, 110, 0.9)') }),
+  const { carpet, ceiling, warmGlow } = useMemo(
+    () => ({ carpet: makeCarpet(), ceiling: makeCeiling(), warmGlow: makeGlow('rgba(255, 190, 110, 0.9)') }),
     [],
   );
   const W = HALF * 2;
@@ -324,10 +388,15 @@ export default function Room() {
         <planeGeometry args={[W, W]} />
         <meshStandardMaterial map={carpet} roughness={1} />
       </mesh>
+      {/* Kassettendecke */}
       <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, HEIGHT, 0]}>
         <planeGeometry args={[W, W]} />
-        <meshStandardMaterial color="#0d0a0c" roughness={1} />
+        <meshStandardMaterial map={ceiling} roughness={0.8} />
       </mesh>
+      {/* Hängelampen über den Nebentischen (nur leuchtende Flächen, kein echtes Licht) */}
+      {PENDANTS.map(([x, z]) => (
+        <Pendant key={`${x}:${z}`} position={[x, 0, z]} glow={warmGlow} />
+      ))}
 
       <Wall position={[0, HEIGHT / 2, -HALF]} rotation={[0, 0, 0]} width={W} />
       <Wall position={[0, HEIGHT / 2, HALF]} rotation={[0, Math.PI, 0]} width={W} />

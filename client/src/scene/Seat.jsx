@@ -1,69 +1,436 @@
-import { useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
-import { LOOK_BASE_PITCH, SEAT_RADIUS, hueFromString, polar } from '../layout.js';
+import { CARD_W, LOOK_BASE_PITCH, SEAT_RADIUS, TABLE_TOP, hueFromString, polar } from '../layout.js';
 import { looks } from '../looks.js';
 
-const HEAD_Y = 1.52;
-
-/**
- * Spieler als schlichte Silhouette. Kopf und Oberkörper folgen der Blickrichtung,
- * die der Spieler sendet (weich interpoliert, damit es trotz ~10 Updates/s flüssig wirkt).
+/*
+ * Spielerfigur im Anzug am eigenen Platz. Lokales Koordinatensystem: +z zeigt zum Tisch.
+ * Kopf und Oberkörper folgen der gesendeten Blickrichtung. Die Arme werden pro Frame
+ * zwischen Schulter und Hand berechnet (zwei Glieder mit Ellbogen), die Hände
+ *   - liegen auf der Tischkante,
+ *   - halten die Karte, wenn der Spieler sie aufgenommen hat,
+ *   - heben ein Monokel vors Auge, wenn der Spieler zoomt.
+ * In der Ego-Perspektive sieht man von sich selbst nur Arme und Hände.
  */
-export default function Seat({ player, angle, isHost, isMe }) {
+
+const HEAD_Y = 1.55;
+const SHOULDER = new THREE.Vector3(0.2, 1.26, 0.1);
+const UPPER_ARM = 0.35;
+const FOREARM = 0.36;
+
+// Ruheposition: Hände auf der Tischkante
+const REST_HAND = new THREE.Vector3(0.15, TABLE_TOP + 0.06, 0.62);
+// Karte hochhalten: an den Seiten der Karte (die Karte selbst positioniert DealtCard)
+const HOLD_HAND = new THREE.Vector3(CARD_W / 2 + 0.015, 1.135, 0.42);
+// Eigene Hände, solange man die Karte in der Bildschirmmitte hält: aus dem Bild nehmen
+const LAP_HAND = new THREE.Vector3(0.16, 0.78, 0.3);
+// Monokel vor dem rechten Auge (Kopf-Koordinaten); die rechte Hand ist lokal -x
+const MONOCLE_EYE = [-0.058, 0.035, 0.158];
+const MONOCLE_GRIP = new THREE.Vector3(-0.085, -0.03, 0.2);
+
+const SKIN_TONES = ['#f1c9a5', '#e0ac85', '#c68863', '#9a6242', '#6e4630', '#f5d5bd'];
+const HAIR_COLORS = ['#1d1410', '#3b2414', '#6b4423', '#a8743a', '#2b2b2b', '#8c8c8c'];
+const TIE_COLORS = ['#a3201a', '#1f3f7a', '#c9a23a', '#2f6b3a', '#5a2a6b', '#111111'];
+
+function hashString(text, salt) {
+  let hash = 2166136261 ^ salt;
+  for (const ch of text) hash = Math.imul(hash ^ ch.codePointAt(0), 16777619) >>> 0;
+  return hash;
+}
+
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const tmp = {
+  shoulder: new THREE.Vector3(),
+  hand: new THREE.Vector3(),
+  dir: new THREE.Vector3(),
+  pole: new THREE.Vector3(),
+  elbow: new THREE.Vector3(),
+  mid: new THREE.Vector3(),
+  a: new THREE.Vector3(),
+  b: new THREE.Vector3(),
+};
+
+/** Zylinder (Höhe 1, entlang y) zwischen zwei Punkten aufspannen. */
+function placeSegment(mesh, from, to) {
+  tmp.mid.addVectors(from, to).multiplyScalar(0.5);
+  mesh.position.copy(tmp.mid);
+  tmp.dir.subVectors(to, from);
+  const length = tmp.dir.length();
+  mesh.quaternion.setFromUnitVectors(Y_AXIS, tmp.dir.divideScalar(length || 1));
+  mesh.scale.set(1, length, 1);
+}
+
+/** Zwei-Glied-Arm: Ellbogen so legen, dass beide Längen passen; er zeigt nach außen unten. */
+function solveArm(arm, shoulder, hand, side) {
+  tmp.dir.subVectors(hand, shoulder);
+  let d = tmp.dir.length();
+  const reach = UPPER_ARM + FOREARM - 0.001;
+  if (d > reach) {
+    // zu weit: Hand an die erreichbare Stelle ziehen
+    tmp.dir.multiplyScalar(reach / d);
+    hand.copy(shoulder).add(tmp.dir);
+    d = reach;
+  }
+  tmp.dir.normalize();
+  const along = (UPPER_ARM * UPPER_ARM - FOREARM * FOREARM + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, UPPER_ARM * UPPER_ARM - along * along));
+  tmp.pole.set(side * 0.8, -1, -0.2);
+  tmp.pole.addScaledVector(tmp.dir, -tmp.pole.dot(tmp.dir)).normalize();
+  tmp.elbow.copy(shoulder).addScaledVector(tmp.dir, along).addScaledVector(tmp.pole, h);
+
+  placeSegment(arm.upper, shoulder, tmp.elbow);
+  placeSegment(arm.fore, tmp.elbow, hand);
+  arm.elbow.position.copy(tmp.elbow);
+  arm.hand.position.copy(hand);
+  // Hand zeigt in Richtung des Unterarms
+  tmp.dir.subVectors(hand, tmp.elbow).normalize();
+  arm.hand.quaternion.setFromUnitVectors(Y_AXIS, tmp.dir);
+}
+
+function Arm({ armRef, mats, side }) {
+  const upper = useRef();
+  const fore = useRef();
+  const elbow = useRef();
+  const hand = useRef();
+  useEffect(() => {
+    armRef.current = { upper: upper.current, fore: fore.current, elbow: elbow.current, hand: hand.current };
+  }, [armRef]);
+  return (
+    <group>
+      <mesh ref={upper} material={mats.jacket}>
+        <cylinderGeometry args={[0.052, 0.058, 1, 10]} />
+      </mesh>
+      <mesh ref={elbow} material={mats.jacket}>
+        <sphereGeometry args={[0.05, 10, 8]} />
+      </mesh>
+      <mesh ref={fore} material={mats.jacket}>
+        <cylinderGeometry args={[0.042, 0.05, 1, 10]} />
+      </mesh>
+      <group ref={hand}>
+        {/* Manschette */}
+        <mesh position={[0, -0.005, 0]} material={mats.shirt}>
+          <cylinderGeometry args={[0.045, 0.045, 0.03, 10]} />
+        </mesh>
+        {/* Handfläche und Finger */}
+        <mesh position={[0, 0.055, 0]} scale={[1, 1.25, 0.62]} material={mats.skin}>
+          <sphereGeometry args={[0.042, 12, 10]} />
+        </mesh>
+        <mesh position={[0, 0.105, 0.004]} scale={[1, 1, 0.55]} material={mats.skin}>
+          <capsuleGeometry args={[0.036, 0.03, 4, 10]} />
+        </mesh>
+        {/* Daumen */}
+        <mesh position={[side * 0.036, 0.05, 0.016]} rotation={[0.3, 0, side * -0.7]} material={mats.skin}>
+          <capsuleGeometry args={[0.014, 0.035, 4, 8]} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+function Hat({ type, mats }) {
+  if (type === 0) {
+    // Fedora
+    return (
+      <group position={[0, 0.1, -0.005]} rotation={[-0.08, 0, 0]}>
+        <mesh material={mats.hat} castShadow>
+          <cylinderGeometry args={[0.235, 0.235, 0.014, 28]} />
+        </mesh>
+        <mesh position={[0, 0.075, 0]} material={mats.hat}>
+          <cylinderGeometry args={[0.13, 0.15, 0.14, 24]} />
+        </mesh>
+        <mesh position={[0, 0.025, 0]} material={mats.band}>
+          <cylinderGeometry args={[0.152, 0.152, 0.035, 24]} />
+        </mesh>
+      </group>
+    );
+  }
+  if (type === 1) {
+    // Melone
+    return (
+      <group position={[0, 0.095, 0]}>
+        <mesh material={mats.hat} castShadow>
+          <cylinderGeometry args={[0.2, 0.2, 0.012, 28]} />
+        </mesh>
+        <mesh position={[0, 0.01, 0]} material={mats.hat}>
+          <sphereGeometry args={[0.148, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        </mesh>
+        <mesh position={[0, 0.02, 0]} material={mats.band}>
+          <cylinderGeometry args={[0.15, 0.15, 0.03, 24]} />
+        </mesh>
+      </group>
+    );
+  }
+  // ohne Hut: Frisur
+  return (
+    <group>
+      <mesh position={[0, 0.04, -0.008]} scale={[1.05, 1, 1.07]} material={mats.hair}>
+        <sphereGeometry args={[0.158, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.43]} />
+      </mesh>
+      <mesh position={[0, -0.02, -0.06]} scale={[1.02, 1.1, 0.9]} material={mats.hair}>
+        <sphereGeometry args={[0.15, 18, 12, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.4]} />
+      </mesh>
+    </group>
+  );
+}
+
+export default function Seat({ player, angle, isHost, isMe, selfHolding = false }) {
+  // Namensschilder liegen über dem 3D-Bild; beim Ansehen der eigenen Karte ausblenden.
   const [x, , z] = polar(angle, SEAT_RADIUS);
-  const color = `hsl(${hueFromString(player.name)}, 35%, ${player.connected ? 38 : 18}%)`;
-  const opacity = player.connected ? 1 : 0.4;
   const head = useRef();
   const body = useRef();
+  const monocle = useRef();
+  const leftArm = useRef();
+  const rightArm = useRef();
+  const pose = useRef({ hold: 0, monocle: 0 });
 
-  useFrame((_, delta) => {
-    if (isMe || !head.current) return;
-    const look = looks.get(player.id);
-    const yaw = look && player.connected ? look.yaw : 0;
-    const pitch = look && player.connected ? LOOK_BASE_PITCH + look.pitch : LOOK_BASE_PITCH;
-    // Kamera-Pitch nach oben = positiv; Kopf nach vorn neigen = positive X-Drehung
-    head.current.rotation.y = THREE.MathUtils.damp(head.current.rotation.y, yaw * 0.75, 8, delta);
-    head.current.rotation.x = THREE.MathUtils.damp(head.current.rotation.x, -pitch * 0.8, 8, delta);
-    body.current.rotation.y = THREE.MathUtils.damp(body.current.rotation.y, yaw * 0.3, 6, delta);
+  const look = useMemo(() => {
+    const h = hashString(player.name, 7);
+    return {
+      hue: hueFromString(player.name),
+      skin: SKIN_TONES[h % SKIN_TONES.length],
+      hair: HAIR_COLORS[(h >>> 3) % HAIR_COLORS.length],
+      tie: TIE_COLORS[(h >>> 6) % TIE_COLORS.length],
+      hat: (h >>> 9) % 3, // 0 Fedora, 1 Melone, 2 Frisur
+      mustache: (h >>> 12) % 3 === 0,
+    };
+  }, [player.name]);
+
+  const mats = useMemo(() => {
+    const m = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
+    return {
+      jacket: m(`hsl(${look.hue}, 38%, 30%)`, { roughness: 0.8 }),
+      lapel: m(`hsl(${look.hue}, 38%, 20%)`, { roughness: 0.6 }),
+      shirt: m('#ece8de', { roughness: 0.7 }),
+      tie: m(look.tie, { roughness: 0.5 }),
+      skin: m(look.skin, { roughness: 0.65 }),
+      hair: m(look.hair, { roughness: 0.9 }),
+      hat: m(`hsl(${(look.hue + 180) % 360}, 12%, 16%)`, { roughness: 0.85 }),
+      band: m(look.tie, { roughness: 0.6 }),
+      eyeWhite: m('#f6f3ea', { roughness: 0.3 }),
+      pupil: m('#16110d', { roughness: 0.2 }),
+      trousers: m('#1c1a22', { roughness: 0.85 }),
+      shoe: m('#0d0b0a', { roughness: 0.4 }),
+      brass: m('#c9a050', { metalness: 0.85, roughness: 0.25 }),
+      glass: new THREE.MeshStandardMaterial({
+        color: '#cfe8ff',
+        transparent: true,
+        opacity: 0.25,
+        roughness: 0.05,
+        metalness: 0.3,
+        depthWrite: false,
+      }),
+      chairWood: m('#3b2418', { roughness: 0.55 }),
+      chairCushion: m('#6e1a1d', { roughness: 0.9 }),
+    };
+  }, [look]);
+
+  // Abwesende Spieler halb durchsichtig
+  useEffect(() => {
+    for (const [key, material] of Object.entries(mats)) {
+      if (key === 'glass' || key.startsWith('chair')) continue;
+      material.transparent = !player.connected;
+      material.opacity = player.connected ? 1 : 0.35;
+      material.needsUpdate = true;
+    }
+  }, [mats, player.connected]);
+  useEffect(() => () => Object.values(mats).forEach((material) => material.dispose()), [mats]);
+
+  useFrame((_, rawDelta) => {
+    const delta = Math.min(rawDelta, 1 / 30);
+    if (!head.current || !leftArm.current || !rightArm.current) return;
+    const state = player.connected ? looks.get(player.id) : null;
+    const p = pose.current;
+
+    if (!isMe) {
+      const yaw = state ? state.yaw : 0;
+      const pitch = state ? LOOK_BASE_PITCH + state.pitch : LOOK_BASE_PITCH;
+      // Kamera-Pitch nach oben = positiv; Kopf nach vorn neigen = positive X-Drehung
+      head.current.rotation.y = THREE.MathUtils.damp(head.current.rotation.y, yaw * 0.75, 8, delta);
+      head.current.rotation.x = THREE.MathUtils.damp(head.current.rotation.x, -pitch * 0.8, 8, delta);
+      body.current.rotation.y = THREE.MathUtils.damp(body.current.rotation.y, yaw * 0.3, 6, delta);
+    }
+
+    // Eigener Zustand kommt direkt aus der App, der der anderen über die Blick-Updates.
+    const holding = isMe ? selfHolding : state?.holding === true;
+    const zooming = !isMe && !holding && state?.zoom === true;
+    p.hold = THREE.MathUtils.damp(p.hold, holding ? 1 : 0, 6, delta);
+    p.monocle = THREE.MathUtils.damp(p.monocle, zooming ? 1 : 0, 7, delta);
+
+    head.current.updateMatrix();
+    body.current.updateMatrix();
+    const holdTarget = isMe ? LAP_HAND : HOLD_HAND;
+    const now = performance.now();
+    for (const [arm, side] of [
+      [leftArm.current, 1],
+      [rightArm.current, -1],
+    ]) {
+      tmp.shoulder.set(SHOULDER.x * side, SHOULDER.y, SHOULDER.z).applyMatrix4(body.current.matrix);
+      tmp.hand.set(REST_HAND.x * side, REST_HAND.y, REST_HAND.z);
+      tmp.a.set(holdTarget.x * side, holdTarget.y, holdTarget.z);
+      tmp.hand.lerp(tmp.a, p.hold);
+      // Ab und zu kurz mit den Fingern tippen, damit die Hände nicht festgeklebt wirken
+      const tap = Math.max(0, Math.sin(now / 260 + side * 1.7 + angle * 3) - 0.7) * 0.02;
+      tmp.hand.y += tap * (1 - p.hold);
+      if (side === -1 && p.monocle > 0.001) {
+        tmp.b.copy(MONOCLE_GRIP).applyMatrix4(head.current.matrix);
+        tmp.hand.lerp(tmp.b, p.monocle);
+      }
+      solveArm(arm, tmp.shoulder, tmp.hand, side);
+    }
+
+    // Monokel: wächst aus der Hand und sitzt dann vor dem Auge
+    if (monocle.current) {
+      monocle.current.visible = p.monocle > 0.02;
+      monocle.current.scale.setScalar(Math.min(1, p.monocle * 1.4));
+    }
   });
 
   return (
     <group position={[x, 0, z]} rotation={[0, angle + Math.PI, 0]}>
-      {/* Hocker */}
-      <mesh position={[0, 0.62, 0]} castShadow>
-        <cylinderGeometry args={[0.22, 0.22, 0.06, 20]} />
-        <meshStandardMaterial color="#3b2418" roughness={0.6} />
+      {/* Stuhl mit Lehne */}
+      <mesh position={[0, 0.6, -0.02]} material={mats.chairCushion} castShadow>
+        <cylinderGeometry args={[0.24, 0.24, 0.08, 24]} />
       </mesh>
-      <mesh position={[0, 0.3, 0]}>
-        <cylinderGeometry args={[0.04, 0.06, 0.6, 10]} />
-        <meshStandardMaterial color="#1b1410" metalness={0.5} roughness={0.5} />
+      <mesh position={[0, 0.55, -0.02]} material={mats.chairWood}>
+        <cylinderGeometry args={[0.26, 0.26, 0.04, 24]} />
+      </mesh>
+      <mesh position={[0, 0.28, -0.02]} material={mats.chairWood}>
+        <cylinderGeometry args={[0.035, 0.08, 0.52, 10]} />
+      </mesh>
+      <mesh position={[0, 0.02, -0.02]} material={mats.chairWood}>
+        <cylinderGeometry args={[0.22, 0.24, 0.04, 20]} />
+      </mesh>
+      <mesh position={[0, 0.98, -0.25]} rotation={[-0.12, 0, 0]} material={mats.chairWood} castShadow>
+        <boxGeometry args={[0.46, 0.62, 0.05]} />
+      </mesh>
+      <mesh position={[0, 0.98, -0.22]} rotation={[-0.12, 0, 0]} material={mats.chairCushion}>
+        <boxGeometry args={[0.38, 0.52, 0.03]} />
       </mesh>
 
-      {/* In der Ego-Perspektive sieht man sich selbst nicht. */}
+      {/* Arme und Hände (auch in der Ego-Perspektive sichtbar) */}
+      <Arm armRef={leftArm} mats={mats} side={1} />
+      <Arm armRef={rightArm} mats={mats} side={-1} />
+
+      {/* Vom Rest sieht man sich in der Ego-Perspektive selbst nicht. */}
       <group visible={!isMe}>
+        {/* Beine */}
+        {[-1, 1].map((side) => (
+          <group key={side}>
+            <mesh position={[side * 0.1, 0.68, 0.16]} rotation={[Math.PI / 2, 0, 0]} material={mats.trousers}>
+              <capsuleGeometry args={[0.07, 0.3, 4, 10]} />
+            </mesh>
+            <mesh position={[side * 0.1, 0.36, 0.36]} material={mats.trousers}>
+              <capsuleGeometry args={[0.06, 0.55, 4, 10]} />
+            </mesh>
+            <mesh position={[side * 0.1, 0.04, 0.42]} scale={[1, 0.6, 1.6]} material={mats.shoe}>
+              <sphereGeometry args={[0.065, 12, 8]} />
+            </mesh>
+          </group>
+        ))}
+
         <group ref={body}>
-          <mesh position={[0, 1.0, 0]} castShadow>
-            <cylinderGeometry args={[0.17, 0.24, 0.7, 16]} />
-            <meshStandardMaterial color={color} roughness={0.85} transparent opacity={opacity} />
+          {/* Oberkörper im Sakko */}
+          <mesh position={[0, 1.0, 0]} scale={[1, 1, 0.72]} material={mats.jacket} castShadow>
+            <capsuleGeometry args={[0.2, 0.36, 6, 16]} />
+          </mesh>
+          {/* Hemd-Ausschnitt, Revers, Krawatte, Knöpfe */}
+          <mesh position={[0, 1.15, 0.143]} rotation={[-0.08, 0, Math.PI]} material={mats.shirt}>
+            <circleGeometry args={[0.085, 3]} />
+          </mesh>
+          {[-1, 1].map((side) => (
+            <mesh
+              key={side}
+              position={[side * 0.065, 1.12, 0.146]}
+              rotation={[-0.08, 0, side * 0.35 + Math.PI]}
+              material={mats.lapel}
+            >
+              <circleGeometry args={[0.07, 3]} />
+            </mesh>
+          ))}
+          <mesh position={[0, 1.13, 0.152]} rotation={[-0.08, 0, 0]} material={mats.tie}>
+            <boxGeometry args={[0.03, 0.14, 0.008]} />
+          </mesh>
+          <mesh position={[0, 1.2, 0.154]} rotation={[-0.08, 0, Math.PI / 4]} material={mats.tie}>
+            <boxGeometry args={[0.03, 0.03, 0.012]} />
+          </mesh>
+          {[0.98, 0.9].map((y) => (
+            <mesh key={y} position={[0, y, 0.148]} material={mats.brass}>
+              <sphereGeometry args={[0.011, 8, 6]} />
+            </mesh>
+          ))}
+          {/* Schultern */}
+          {[-1, 1].map((side) => (
+            <mesh key={side} position={[side * SHOULDER.x, SHOULDER.y, SHOULDER.z - 0.04]} material={mats.jacket}>
+              <sphereGeometry args={[0.075, 12, 10]} />
+            </mesh>
+          ))}
+          {/* Hals mit Kragen */}
+          <mesh position={[0, 1.36, 0]} material={mats.skin}>
+            <cylinderGeometry args={[0.055, 0.065, 0.12, 12]} />
+          </mesh>
+          <mesh position={[0, 1.31, 0]} material={mats.shirt}>
+            <cylinderGeometry args={[0.075, 0.08, 0.05, 14]} />
           </mesh>
         </group>
+
         <group ref={head} position={[0, HEAD_Y, 0]}>
-          <mesh castShadow>
-            <sphereGeometry args={[0.17, 20, 20]} />
-            <meshStandardMaterial color={color} roughness={0.85} transparent opacity={opacity} />
+          <mesh scale={[0.95, 1.05, 1]} material={mats.skin} castShadow>
+            <sphereGeometry args={[0.155, 24, 18]} />
           </mesh>
-          {player.connected &&
-            [-0.06, 0.06].map((ex) => (
-              <mesh key={ex} position={[ex, 0.03, 0.15]}>
-                <sphereGeometry args={[0.022, 10, 10]} />
-                <meshBasicMaterial color="#fff2d0" toneMapped={false} />
+          {/* Ohren */}
+          {[-1, 1].map((side) => (
+            <mesh key={side} position={[side * 0.148, 0, -0.01]} scale={[0.45, 1, 0.75]} material={mats.skin}>
+              <sphereGeometry args={[0.035, 10, 8]} />
+            </mesh>
+          ))}
+          {/* Augen mit Pupillen und Brauen */}
+          {[-1, 1].map((side) => (
+            <group key={side} position={[side * 0.058, 0.035, 0.132]}>
+              <mesh scale={[1, 1.15, 0.6]} material={mats.eyeWhite}>
+                <sphereGeometry args={[0.026, 12, 10]} />
               </mesh>
-            ))}
+              <mesh position={[0, 0, 0.014]} material={mats.pupil}>
+                <sphereGeometry args={[0.012, 10, 8]} />
+              </mesh>
+              <mesh position={[0, 0.045, 0.005]} rotation={[0, 0, side * -0.12]} material={mats.hair}>
+                <boxGeometry args={[0.055, 0.011, 0.012]} />
+              </mesh>
+            </group>
+          ))}
+          {/* Nase */}
+          <mesh position={[0, -0.005, 0.158]} scale={[0.8, 1.1, 1]} material={mats.skin}>
+            <sphereGeometry args={[0.024, 10, 8]} />
+          </mesh>
+          {/* Mund oder Schnurrbart */}
+          {look.mustache ? (
+            <mesh position={[0, -0.05, 0.145]} rotation={[0, 0, Math.PI / 2]} scale={[0.45, 1, 0.5]} material={mats.hair}>
+              <capsuleGeometry args={[0.018, 0.06, 4, 8]} />
+            </mesh>
+          ) : (
+            <mesh position={[0, -0.065, 0.142]} material={mats.lapel}>
+              <boxGeometry args={[0.05, 0.008, 0.006]} />
+            </mesh>
+          )}
+          <Hat type={look.hat} mats={mats} />
+
+          {/* Monokel vor dem rechten Auge, mit Kettchen */}
+          <group ref={monocle} position={MONOCLE_EYE} visible={false}>
+            <mesh position={[0, 0, 0.02]} material={mats.brass}>
+              <torusGeometry args={[0.034, 0.0045, 8, 24]} />
+            </mesh>
+            <mesh position={[0, 0, 0.02]} material={mats.glass}>
+              <circleGeometry args={[0.032, 20]} />
+            </mesh>
+            <mesh position={[-0.03, -0.09, 0]} rotation={[0, 0, -0.25]} material={mats.brass}>
+              <cylinderGeometry args={[0.0018, 0.0018, 0.16, 4]} />
+            </mesh>
+          </group>
         </group>
-        {!isMe && (
-          <Html position={[0, 1.88, 0]} center zIndexRange={[10, 0]}>
+
+        {!isMe && !selfHolding && (
+          <Html position={[0, 2.0, 0]} center zIndexRange={[10, 0]}>
             <div className={`nameplate ${player.connected ? '' : 'offline'}`}>
               {isHost && '👑 '}
               {player.name}

@@ -1,6 +1,4 @@
-import { useRef } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
-import { Sparkles } from '@react-three/drei';
+import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { cardLandTime, seatAngles } from '../layout.js';
 import Table from './Table.jsx';
@@ -11,13 +9,6 @@ import CameraRig from './CameraRig.jsx';
 import Room from './Room.jsx';
 
 function Lamp() {
-  const light = useRef();
-  useFrame(({ clock }) => {
-    // leichtes Flackern
-    const t = clock.elapsedTime;
-    const flicker = Math.sin(t * 23) * Math.sin(t * 7.3) > 0.97 ? 0.6 : 1;
-    light.current.intensity = 3.3 * flicker;
-  });
   return (
     <group position={[0, 3.1, 0]}>
       <mesh>
@@ -33,11 +24,11 @@ function Lamp() {
         <meshBasicMaterial color="#111" />
       </mesh>
       <spotLight
-        ref={light}
         position={[0, -0.1, 0]}
         angle={0.85}
         penumbra={0.6}
         decay={0}
+        intensity={3.3}
         color="#ffd7a0"
         castShadow
         shadow-mapSize={[1024, 1024]}
@@ -81,7 +72,7 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
         <Room />
 
         <Table />
-        <Dealer targets={dealt.map((d) => d.angle)} dealStart={dealStart} />
+        <Dealer targets={dealt.map((d) => d.angle)} dealStart={dealStart} hue={room?.phase === 'dealt' ? room.hue ?? 0 : 0} />
 
         {players.map((p) => (
           <Seat
@@ -90,6 +81,7 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
             angle={angleOf.get(p.id)}
             isHost={p.id === room.hostId}
             isMe={p.id === playerId}
+            selfHolding={held}
           />
         ))}
 
@@ -101,6 +93,7 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
             angle={d.angle}
             mine={d.id === playerId}
             card={d.id === playerId ? card : null}
+            hue={room.hue ?? 0}
             held={held}
             flipRequest={flipRequest}
             onFlipped={onFlipped}
@@ -108,10 +101,10 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
             onClick={onCardClick}
           />
         ))}
-
-        <Sparkles count={70} scale={[9, 3.5, 9]} position={[0, 2, 0]} size={1.6} speed={0.15} opacity={0.35} color="#ffcf8a" />
         <CameraRig seatAngle={myAngle} onLook={onLook} lookEnabled={!held} holding={held} focus={focus} />
       </Canvas>
+      {/* Eigene Ansicht beim Zoomen: Blick durchs Monokel */}
+      <div className="monocle" aria-hidden="true" />
     </div>
   );
 }

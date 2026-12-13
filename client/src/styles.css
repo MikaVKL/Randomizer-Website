@@ -149,3 +149,35 @@ button.danger { border-color: rgba(255, 120, 100, 0.45); color: #ffb3a8; }
 }
 @keyframes hint-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .look-hint { animation: none; } }
+
+/* Runden-Einstellungen (Host) */
+.round-settings {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 16px;
+  padding: 8px 4px 10px; margin-bottom: 8px; border-bottom: 1px solid var(--border);
+}
+.round-settings .hint { flex-basis: 100%; margin-top: 0; font-size: 0.82rem; }
+.check { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.92rem; }
+.check input { accent-color: var(--gold); width: 16px; height: 16px; }
+button.active { border-color: var(--gold); }
+
+/* Rückfrage */
+.modal-backdrop { z-index: 45; background: rgba(5, 6, 12, 0.6); }
+.confirm { width: min(360px, 100%); padding: 20px; text-align: center; }
+.confirm h2 { margin: 0 0 6px; font-family: Georgia, serif; color: var(--gold); font-size: 1.3rem; }
+.confirm p { margin: 0 0 16px; }
+
+/* Monokel-Rand beim Zoomen (Stärke kommt als --monocle 0..1 aus der Kamera) */
+:root { --monocle: 0; }
+.monocle {
+  position: fixed; inset: 0; pointer-events: none; z-index: 1;
+  opacity: var(--monocle);
+  background:
+    radial-gradient(circle at 50% 50%,
+      transparent 0, transparent min(41vw, 41vh),
+      rgba(201, 160, 80, 0.95) calc(min(41vw, 41vh) + 1px), rgba(120, 88, 36, 0.95) calc(min(41vw, 41vh) + 9px),
+      rgba(4, 5, 10, 0.86) calc(min(41vw, 41vh) + 11px), rgba(4, 5, 10, 0.94) 100%);
+}
+.monocle::after {
+  content: ''; position: absolute; inset: 0;
+  background: radial-gradient(ellipse at 38% 34%, rgba(255, 255, 255, 0.08), transparent 30%);
+}

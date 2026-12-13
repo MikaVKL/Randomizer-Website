@@ -14,7 +14,7 @@ import {
   handPosition,
   polar,
 } from '../layout.js';
-import { getCardBackTexture, getCardGlowTexture, makeCardFaceTexture } from '../textures.js';
+import { getCardBackTexture, getCardGlowTexture, hueRotateColor, makeCardFaceTexture } from '../textures.js';
 import { looks } from '../looks.js';
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -76,7 +76,7 @@ function lerpAngle(a, b, t) {
  * Eine ausgeteilte Karte. Sie rutscht aus der Hand des Dealers zum Platz. Die eigene Karte
  * lässt sich in die Bildschirmmitte holen und dort per Ziehen umdrehen.
  */
-export default function DealtCard({ ownerId, index, angle, card, mine, held, flipRequest, dealStart, onClick, onFlipped }) {
+export default function DealtCard({ ownerId, index, angle, card, hue = 0, mine, held, flipRequest, dealStart, onClick, onFlipped }) {
   const { gl } = useThree();
   const group = useRef();
   const backMaterial = useRef();
@@ -86,8 +86,9 @@ export default function DealtCard({ ownerId, index, angle, card, mine, held, fli
   const flip = useRef({ angle: 0, vel: 0, target: 0, tilt: 0, tiltVel: 0, dragging: false });
   const hoveredRef = useRef(false);
   const [, setHovered] = useState(false);
-  const back = getCardBackTexture();
-  const face = useMemo(() => (card ? makeCardFaceTexture(card) : back), [card, back]);
+  const back = getCardBackTexture(hue);
+  const face = useMemo(() => (card ? makeCardFaceTexture(card, hue) : back), [card, back, hue]);
+  const edge = useMemo(() => ({ color: hueRotateColor('#c9cbf2', hue), glow: hueRotateColor('#6f73b8', hue) }), [hue]);
   const startYaw = useMemo(() => dealYaw(angle), [angle]);
   const start = useMemo(() => handPosition(startYaw), [startYaw]);
 
@@ -277,7 +278,7 @@ export default function DealtCard({ ownerId, index, angle, card, mine, held, fli
         <mesh rotation={[-Math.PI / 2, 0, 0]} renderOrder={11}>
           <planeGeometry args={[CARD_W * 1.5, CARD_H * 1.4]} />
           <meshBasicMaterial
-            map={getCardGlowTexture()}
+            map={getCardGlowTexture(hue)}
             transparent
             opacity={0.5}
             blending={THREE.AdditiveBlending}
@@ -289,7 +290,7 @@ export default function DealtCard({ ownerId, index, angle, card, mine, held, fli
         {/* Vorderseite zeigt nach unten (-y), so gedreht, dass sie nach dem Umdrehen aufrecht steht */}
         {/* Kante (Kartendicke) */}
         <mesh geometry={getEdgeGeometry()} rotation={[-Math.PI / 2, 0, 0]} renderOrder={10}>
-          <meshStandardMaterial color="#c9cbf2" emissive="#6f73b8" emissiveIntensity={0.35} roughness={0.5} />
+          <meshStandardMaterial color={edge.color} emissive={edge.glow} emissiveIntensity={0.35} roughness={0.5} />
         </mesh>
         <mesh rotation={[Math.PI / 2, 0, Math.PI]} position={[0, -THICKNESS / 2 - 0.0004, 0]} renderOrder={10}>
           <planeGeometry args={[CARD_W, CARD_H]} />

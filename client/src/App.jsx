@@ -125,6 +125,18 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [togglePeek, requestFlip]);
 
+  // Mit der Maus geklickte Buttons nicht fokussiert lassen, sonst löst die Leertaste
+  // (Karte aufnehmen) den zuletzt geklickten Button noch einmal aus, z. B. "Neu austeilen".
+  useEffect(() => {
+    const onPointerUp = (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const button = e.target instanceof Element ? e.target.closest('button') : null;
+      if (button && button === document.activeElement) button.blur();
+    };
+    document.addEventListener('pointerup', onPointerUp);
+    return () => document.removeEventListener('pointerup', onPointerUp);
+  }, []);
+
   const create = async (name) => {
     const res = await emitWithAck('room:create', { playerId, name });
     if (!res?.error) enterRoom(res, name);

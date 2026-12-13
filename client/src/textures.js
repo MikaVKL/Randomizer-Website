@@ -79,21 +79,92 @@ function wrapLines(ctx, text, maxWidth) {
   return lines;
 }
 
-let backTexture;
-/** Rückseite: Grafik aus client/public/card-back.png */
-export function getCardBackTexture() {
-  if (!backTexture) {
-    backTexture = new THREE.TextureLoader().load('/card-back.png');
-    backTexture.colorSpace = THREE.SRGBColorSpace;
-    backTexture.anisotropy = 8;
-  }
-  return backTexture;
+// ---------------------------------------------------------------------------
+// Farbton pro Runde: Farben werden wie bei CSS hue-rotate() gedreht.
+// (Pixelweise statt ctx.filter, weil nicht jeder Browser Canvas-Filter kann.)
+// ---------------------------------------------------------------------------
+function hueMatrix(deg) {
+  const a = (deg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return [
+    0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928,
+    0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.14, 0.072 - c * 0.072 - s * 0.283,
+    0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072,
+  ];
 }
 
-let glowTexture;
+function hueRotateCanvas(ctx, w, h, deg) {
+  if (!deg) return;
+  const m = hueMatrix(deg);
+  const image = ctx.getImageData(0, 0, w, h);
+  const d = image.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i];
+    const g = d[i + 1];
+    const b = d[i + 2];
+    d[i] = m[0] * r + m[1] * g + m[2] * b;
+    d[i + 1] = m[3] * r + m[4] * g + m[5] * b;
+    d[i + 2] = m[6] * r + m[7] * g + m[8] * b;
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
+/** Eine Farbe (#rrggbb) im Farbton drehen, z. B. für die Kartenkante. */
+export function hueRotateColor(hex, deg) {
+  const color = new THREE.Color(hex);
+  if (!deg) return color;
+  const m = hueMatrix(deg);
+  const { r, g, b } = color.clone().convertLinearToSRGB();
+  return new THREE.Color().setRGB(
+    Math.min(1, Math.max(0, m[0] * r + m[1] * g + m[2] * b)),
+    Math.min(1, Math.max(0, m[3] * r + m[4] * g + m[5] * b)),
+    Math.min(1, Math.max(0, m[6] * r + m[7] * g + m[8] * b)),
+    THREE.SRGBColorSpace,
+  );
+}
+
+// Pro Farbton zwischengespeichert (meist nur die aktuelle Runde)
+function cached(cache, key, make) {
+  if (!cache.has(key)) {
+    if (cache.size > 4) cache.delete(cache.keys().next().value);
+    cache.set(key, make());
+  }
+  return cache.get(key);
+}
+
+let backImage;
+const backTextures = new Map();
+/** Rückseite: Grafik aus client/public/card-back.png, im Farbton der Runde. */
+export function getCardBackTexture(hue = 0) {
+  return cached(backTextures, hue, () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 691;
+    canvas.height = 1024;
+    const texture = toTexture(canvas);
+    const draw = () => {
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(backImage, 0, 0, canvas.width, canvas.height);
+      hueRotateCanvas(ctx, canvas.width, canvas.height, hue);
+      texture.needsUpdate = true;
+    };
+    if (!backImage) {
+      backImage = new Image();
+      backImage.src = '/card-back.png';
+    }
+    if (backImage.complete && backImage.naturalWidth) draw();
+    else backImage.addEventListener('load', draw, { once: true });
+    return texture;
+  });
+}
+
+const glowTextures = new Map();
 /** Weicher Lichtschein um eine Karte (wird additiv hinter die Karte gelegt). */
-export function getCardGlowTexture() {
-  if (glowTexture) return glowTexture;
+export function getCardGlowTexture(hue = 0) {
+  return cached(glowTextures, hue, () => makeGlowTexture(hue));
+}
+
+function makeGlowTexture(hue) {
   const W = 256;
   const H = 360;
   const canvas = document.createElement('canvas');
@@ -105,11 +176,11 @@ export function getCardGlowTexture() {
   ctx.fillStyle = 'rgba(170, 175, 255, 0.9)';
   roundRect(ctx, 46, 46, W - 92, H - 92, 18);
   ctx.fill();
-  glowTexture = toTexture(canvas);
-  return glowTexture;
+  hueRotateCanvas(ctx, W, H, hue);
+  return toTexture(canvas);
 }
 
-export function makeCardFaceTexture(card) {
+export function makeCardFaceTexture(card, hue = 0) {
   const W = 580;
   const H = 863;
   const canvas = document.createElement('canvas');
@@ -136,6 +207,8 @@ export function makeCardFaceTexture(card) {
   ctx.lineWidth = 2;
   roundRect(ctx, 50, 50, W - 100, H - 100, 14);
   ctx.stroke();
+  // Nur Rahmen und Fläche bekommen die Rundenfarbe; Rot/Grün der Rolle bleiben eindeutig.
+  hueRotateCanvas(ctx, W, H, hue);
 
   // Symbol mit Leuchten
   ctx.save();
@@ -169,7 +242,8 @@ export function makeCardFaceTexture(card) {
   ctx.fillRect(W / 2 - 90, 588, 180, 2);
 
   ctx.fillStyle = '#e8eaff';
-  const box = { top: 610, bottom: H - 75, width: W - 130 };
+  const hasTeam = Array.isArray(card.teammates);
+  const box = { top: 610, bottom: hasTeam ? H - 135 : H - 75, width: W - 130 };
   let size = 32;
   let lines;
   for (; size >= 18; size -= 2) {
@@ -180,6 +254,22 @@ export function makeCardFaceTexture(card) {
   const lineHeight = size * 1.28;
   const startY = box.top + (box.bottom - box.top - lines.length * lineHeight) / 2 + lineHeight / 2;
   lines.forEach((line, i) => ctx.fillText(line, W / 2, startY + i * lineHeight));
+
+  // Mit-Impostoren (nur wenn der Host das eingeschaltet hat)
+  if (hasTeam) {
+    const team = card.teammates.length > 0 ? `Mit dir: ${card.teammates.join(', ')}` : 'Du bist der einzige Impostor.';
+    ctx.fillStyle = 'rgba(255, 93, 93, 0.18)';
+    roundRect(ctx, 70, H - 128, W - 140, 56, 12);
+    ctx.fill();
+    ctx.fillStyle = accent;
+    let teamSize = 26;
+    ctx.font = `bold ${teamSize}px ${SERIF}`;
+    while (ctx.measureText(team).width > W - 170 && teamSize > 14) {
+      teamSize -= 1;
+      ctx.font = `bold ${teamSize}px ${SERIF}`;
+    }
+    ctx.fillText(team, W / 2, H - 100);
+  }
 
   return toTexture(canvas);
 }
