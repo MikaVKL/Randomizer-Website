@@ -46,7 +46,7 @@ function Lamp() {
   );
 }
 
-export default function Scene({ room, playerId, card, peeking, dealStart, onCardClick, onLook }) {
+export default function Scene({ room, playerId, card, held, flipRequest, onFlipped, dealStart, onCardClick, onLook }) {
   const players = room?.players ?? [];
   const angles = seatAngles(players.length);
   const angleOf = new Map(players.map((p, i) => [p.id, angles[i]]));
@@ -91,14 +91,16 @@ export default function Scene({ room, playerId, card, peeking, dealStart, onCard
             angle={d.angle}
             mine={d.id === playerId}
             card={d.id === playerId ? card : null}
-            peeking={peeking}
+            held={held}
+            flipRequest={flipRequest}
+            onFlipped={onFlipped}
             dealStart={dealStart}
             onClick={onCardClick}
           />
         ))}
 
         <Sparkles count={70} scale={[9, 3.5, 9]} position={[0, 2, 0]} size={1.6} speed={0.15} opacity={0.35} color="#ffcf8a" />
-        <CameraRig seatAngle={myAngle} onLook={onLook} />
+        <CameraRig seatAngle={myAngle} onLook={onLook} lookEnabled={!held} />
       </Canvas>
     </div>
   );

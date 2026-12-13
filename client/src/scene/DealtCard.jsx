@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   CARD_W,
@@ -8,8 +8,9 @@ import {
   DEAL_FLIGHT,
   DEAL_INTERVAL,
   DEAL_LEAD_IN,
-  SHOE_POS,
   TABLE_TOP,
+  dealYaw,
+  handPosition,
   polar,
 } from '../layout.js';
 import { getCardBackTexture, makeCardFaceTexture } from '../textures.js';
@@ -18,70 +19,183 @@ const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const easeOut = (t) => 1 - (1 - t) ** 3;
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
-// Dreht die Kartenvorderseite (lokal -y) zur Kamera, lange Seite nach oben.
-const FACE_TO_CAMERA = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+// Feder für das Umdrehen: leicht unterdämpft, damit die Karte etwas nachschwingt.
+const SPRING_K = 90;
+const SPRING_DAMP = 12;
+const MAX_TILT = 0.4;
+
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+// Rückseite (lokal +y) zur Kamera drehen, lange Kante senkrecht.
+const BACK_TO_CAMERA = new THREE.Quaternion().setFromAxisAngle(X_AXIS, Math.PI / 2);
+
 const tmp = {
   pos: new THREE.Vector3(),
   quat: new THREE.Quaternion(),
   euler: new THREE.Euler(),
-  camPos: new THREE.Vector3(),
-  camQuat: new THREE.Quaternion(),
+  heldPos: new THREE.Vector3(),
+  heldQuat: new THREE.Quaternion(),
+  flipQuat: new THREE.Quaternion(),
+  tiltQuat: new THREE.Quaternion(),
   forward: new THREE.Vector3(),
   up: new THREE.Vector3(),
 };
 
+function lerpAngle(a, b, t) {
+  const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  return a + d * t;
+}
+
 /**
- * Eine ausgeteilte Karte: fliegt aus dem Schlitten zum Platz und kann (nur die eigene)
- * vor die Kamera gehoben und umgedreht werden.
+ * Eine ausgeteilte Karte. Sie rutscht aus der Hand des Dealers zum Platz. Die eigene Karte
+ * lässt sich in die Bildschirmmitte holen und dort per Ziehen umdrehen.
  */
-export default function DealtCard({ index, angle, card, mine, peeking, dealStart, onClick }) {
+export default function DealtCard({ index, angle, card, mine, held, flipRequest, dealStart, onClick, onFlipped }) {
+  const { gl } = useThree();
   const group = useRef();
-  const peek = useRef(0);
-  const [hovered, setHovered] = useState(false);
+  const backMaterial = useRef();
+  const dim = useRef();
+  const lift = useRef(0); // 0 = auf dem Tisch, 1 = in der Bildschirmmitte
+  const flip = useRef({ angle: 0, vel: 0, target: 0, tilt: 0, tiltVel: 0, dragging: false });
+  const hoveredRef = useRef(false);
+  const [, setHovered] = useState(false);
   const back = getCardBackTexture();
   const face = useMemo(() => (card ? makeCardFaceTexture(card) : back), [card, back]);
+  const startYaw = useMemo(() => dealYaw(angle), [angle]);
+  const start = useMemo(() => handPosition(startYaw), [startYaw]);
 
-  useFrame(({ camera }, delta) => {
+  // Ablegen: wieder verdeckt (auf das nächste Vielfache von 360°, damit nichts wild kreiselt).
+  useEffect(() => {
+    if (!held) {
+      const f = flip.current;
+      f.target = Math.round(f.angle / (2 * Math.PI)) * 2 * Math.PI;
+      f.dragging = false;
+    }
+  }, [held]);
+
+  // Umdrehen per Button oder Taste
+  useEffect(() => {
+    if (!mine || !held || !flipRequest) return;
+    const f = flip.current;
+    f.target = Math.round(f.target / Math.PI) * Math.PI + Math.PI;
+    if (Math.round(f.target / Math.PI) % 2 !== 0) onFlipped?.();
+  }, [flipRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Ziehen zum Umdrehen (nur solange die eigene Karte gehalten wird)
+  useEffect(() => {
+    if (!mine || !held) return undefined;
+    const el = gl.domElement;
+    let drag = null;
+    const onDown = (e) => {
+      const f = flip.current;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, angle: f.angle };
+      f.dragging = true;
+      f.vel = 0;
+    };
+    const onMove = (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const f = flip.current;
+      // Ein Zug über ~45 % der Breite entspricht einer halben Drehung.
+      f.angle = drag.angle + ((e.clientX - drag.x) / (el.clientWidth * 0.45)) * Math.PI;
+      f.tilt = THREE.MathUtils.clamp((e.clientY - drag.y) * 0.004, -MAX_TILT, MAX_TILT);
+    };
+    const onUp = (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const f = flip.current;
+      f.dragging = false;
+      // Über die Hälfte gezogen: komplett umdrehen, sonst zurückfedern.
+      f.target = Math.round(f.angle / Math.PI) * Math.PI;
+      if (Math.round(f.target / Math.PI) % 2 !== 0) onFlipped?.();
+      drag = null;
+    };
+    el.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      el.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      flip.current.dragging = false;
+    };
+  }, [mine, held, gl, onFlipped]);
+
+  useFrame(({ camera }, rawDelta) => {
+    const delta = Math.min(rawDelta, 1 / 30);
     const g = group.current;
     const elapsed = (performance.now() - dealStart) / 1000;
     const p = clamp01((elapsed - DEAL_LEAD_IN - index * DEAL_INTERVAL) / DEAL_FLIGHT);
     g.visible = p > 0;
+    if (dim.current) dim.current.visible = false;
     if (!g.visible) return;
 
+    // Über den Tisch rutschen: flacher Bogen, leichter Dreh
     const e = easeOut(p);
     const [sx, sy, sz] = polar(angle, CARD_SPOT_RADIUS, TABLE_TOP + 0.003 + index * 0.0004);
     tmp.pos.set(
-      THREE.MathUtils.lerp(SHOE_POS[0], sx, e),
-      THREE.MathUtils.lerp(SHOE_POS[1], sy, e) + Math.sin(Math.PI * p) * 0.3,
-      THREE.MathUtils.lerp(SHOE_POS[2], sz, e),
+      THREE.MathUtils.lerp(start[0], sx, e),
+      THREE.MathUtils.lerp(start[1] - 0.03, sy, easeOut(Math.min(1, p * 2.5))) + Math.sin(Math.PI * p) * 0.04,
+      THREE.MathUtils.lerp(start[2], sz, e),
     );
-    tmp.quat.setFromEuler(tmp.euler.set(0, angle + (1 - e) * Math.PI * 2, 0));
+    tmp.quat.setFromEuler(tmp.euler.set(0, lerpAngle(startYaw, angle, e) + (1 - e) * 0.9, 0));
 
-    const target = mine && peeking && p >= 1 ? 1 : 0;
-    peek.current = THREE.MathUtils.damp(peek.current, target, 7, delta);
-    if (Math.abs(peek.current - target) < 0.001) peek.current = target;
+    // Hochheben in die Bildschirmmitte
+    lift.current = THREE.MathUtils.damp(lift.current, mine && held && p >= 1 ? 1 : 0, 7, delta);
+    if (lift.current < 0.001) lift.current = 0;
 
-    if (peek.current > 0) {
-      const k = easeInOut(peek.current);
+    // Feder fürs Umdrehen und Neigen
+    const f = flip.current;
+    if (!f.dragging) {
+      f.vel += (SPRING_K * (f.target - f.angle) - SPRING_DAMP * f.vel) * delta;
+      f.angle += f.vel * delta;
+      f.tiltVel += (SPRING_K * -f.tilt - SPRING_DAMP * f.tiltVel) * delta;
+      f.tilt += f.tiltVel * delta;
+    }
+
+    if (lift.current > 0) {
+      const k = easeInOut(lift.current);
       const span = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-      const distance = Math.max(CARD_H / (0.56 * span), CARD_W / (0.82 * span * camera.aspect));
+      const distance = Math.max(CARD_H / (0.6 * span), CARD_W / (0.75 * span * camera.aspect));
       tmp.forward.set(0, 0, -1).applyQuaternion(camera.quaternion);
-      tmp.camPos.copy(camera.position).addScaledVector(tmp.forward, distance);
-      // etwas nach oben, damit die Bedienleiste unten die Karte nicht verdeckt
       tmp.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
-      tmp.camPos.addScaledVector(tmp.up, CARD_H * 0.12);
-      tmp.camQuat.copy(camera.quaternion).multiply(FACE_TO_CAMERA);
-      tmp.pos.lerp(tmp.camPos, k);
-      tmp.pos.y += Math.sin(Math.PI * k) * 0.12;
-      tmp.quat.slerp(tmp.camQuat, k);
+      tmp.heldPos
+        .copy(camera.position)
+        .addScaledVector(tmp.forward, distance)
+        .addScaledVector(tmp.up, CARD_H * 0.1 + Math.sin(performance.now() / 900) * 0.002);
+      // Kamera · Neigen · Umdrehen · Rückseite-zur-Kamera
+      tmp.flipQuat.setFromAxisAngle(Y_AXIS, f.angle);
+      tmp.tiltQuat.setFromAxisAngle(X_AXIS, f.tilt);
+      tmp.heldQuat.copy(camera.quaternion).multiply(tmp.tiltQuat).multiply(tmp.flipQuat).multiply(BACK_TO_CAMERA);
+      tmp.pos.lerp(tmp.heldPos, k);
+      tmp.pos.y += Math.sin(Math.PI * k) * 0.08;
+      tmp.quat.slerp(tmp.heldQuat, k);
+
+      // Hintergrund abdunkeln
+      if (dim.current) {
+        dim.current.visible = true;
+        dim.current.position.copy(camera.position).addScaledVector(tmp.forward, distance + 0.05);
+        dim.current.quaternion.copy(camera.quaternion);
+        dim.current.scale.setScalar(distance * 4);
+        dim.current.material.opacity = 0.55 * k;
+      }
     }
 
     g.position.copy(tmp.pos);
     g.quaternion.copy(tmp.quat);
-    g.renderOrder = peek.current > 0 ? 10 : 0;
+    // Gehaltene Karte ist unabhängig vom Licht gut sichtbar.
+    backMaterial.current.emissiveIntensity = Math.max(
+      hoveredRef.current && !held ? 0.35 : 0,
+      easeInOut(lift.current) * 0.9,
+    );
   });
 
-  const interactive = mine && !!card;
+  const interactive = mine && !!card && !held;
+  const setHover = (value) => {
+    hoveredRef.current = value;
+    setHovered(value);
+    document.body.style.cursor = value ? 'pointer' : '';
+  };
   const handlers = interactive
     ? {
         onClick: (e) => {
@@ -89,36 +203,46 @@ export default function DealtCard({ index, angle, card, mine, peeking, dealStart
           if (e.delta > 6) return; // war ein Umschau-Ziehen, kein Klick
           onClick();
         },
-        onPointerOver: () => {
-          setHovered(true);
-          document.body.style.cursor = 'pointer';
-        },
-        onPointerOut: () => {
-          setHovered(false);
-          document.body.style.cursor = '';
-        },
+        onPointerOver: () => setHover(true),
+        onPointerOut: () => setHover(false),
       }
     : {};
 
+  useEffect(() => {
+    if (!interactive) {
+      hoveredRef.current = false;
+      document.body.style.cursor = '';
+    }
+  }, [interactive]);
+
   return (
-    <group ref={group} visible={false} {...handlers}>
-      {/* Rückseite zeigt nach oben (+y) */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 0]} castShadow>
-        <planeGeometry args={[CARD_W, CARD_H]} />
-        <meshStandardMaterial
-          map={back}
-          alphaTest={0.5}
-          roughness={0.6}
-          emissive={hovered ? '#553311' : '#000000'}
-          emissiveIntensity={0.6}
-        />
-      </mesh>
-      {/* Vorderseite zeigt nach unten (-y) */}
-      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, -0.001, 0]}>
-        <planeGeometry args={[CARD_W, CARD_H]} />
-        {/* unbeleuchtet, damit die Schrift vor der Kamera gut lesbar ist */}
-        <meshBasicMaterial map={face} alphaTest={0.5} />
-      </mesh>
-    </group>
+    <>
+      <group ref={group} visible={false} {...handlers}>
+        {/* Rückseite zeigt nach oben (+y), Bildoberkante Richtung Tischmitte */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 0]} castShadow renderOrder={10}>
+          <planeGeometry args={[CARD_W, CARD_H]} />
+          <meshStandardMaterial
+            ref={backMaterial}
+            map={back}
+            emissive="#ffffff"
+            emissiveMap={back}
+            emissiveIntensity={0}
+            alphaTest={0.5}
+            roughness={0.45}
+          />
+        </mesh>
+        {/* Vorderseite zeigt nach unten (-y), so gedreht, dass sie nach dem Umdrehen aufrecht steht */}
+        <mesh rotation={[Math.PI / 2, 0, Math.PI]} position={[0, -0.001, 0]} renderOrder={10}>
+          <planeGeometry args={[CARD_W, CARD_H]} />
+          <meshBasicMaterial map={face} alphaTest={0.5} />
+        </mesh>
+      </group>
+      {mine && (
+        <mesh ref={dim} visible={false} renderOrder={9}>
+          <planeGeometry args={[1, 1]} />
+          <meshBasicMaterial color="#000000" transparent opacity={0} depthWrite={false} />
+        </mesh>
+      )}
+    </>
   );
 }

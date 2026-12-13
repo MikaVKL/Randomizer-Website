@@ -24,7 +24,7 @@ const tmp = {
  * Ego-Perspektive am eigenen Platz. Umschauen per Ziehen (Maus/Finger) oder Tasten.
  * Ohne Platz (Startseite) kreist die Kamera langsam um den Tisch.
  */
-export default function CameraRig({ seatAngle, onLook }) {
+export default function CameraRig({ seatAngle, onLook, lookEnabled = true }) {
   const { gl, size } = useThree();
   const look = useRef({ yaw: 0, pitch: 0 }); // Abweichung von der Blickrichtung zur Tischmitte
   const keys = useRef(new Set());
@@ -35,8 +35,9 @@ export default function CameraRig({ seatAngle, onLook }) {
     look.current = { yaw: 0, pitch: 0 };
   }, [seatAngle]);
 
+  // Solange man die Karte hält, dreht Ziehen die Karte statt der Kamera.
   useEffect(() => {
-    if (!seated) return undefined;
+    if (!seated || !lookEnabled) return undefined;
     const el = gl.domElement;
     let drag = null;
     let notified = false;
@@ -102,7 +103,7 @@ export default function CameraRig({ seatAngle, onLook }) {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [gl, seated, onLook]);
+  }, [gl, seated, onLook, lookEnabled]);
 
   useFrame(({ camera, clock }, delta) => {
     const portrait = size.width < size.height;
@@ -114,7 +115,7 @@ export default function CameraRig({ seatAngle, onLook }) {
 
     if (seated) {
       const l = look.current;
-      const k = keys.current;
+      const k = lookEnabled ? keys.current : new Set();
       const turn = (k.has('arrowleft') || k.has('a') ? 1 : 0) - (k.has('arrowright') || k.has('d') ? 1 : 0);
       const tilt = (k.has('arrowup') || k.has('w') ? 1 : 0) - (k.has('arrowdown') || k.has('s') ? 1 : 0);
       l.yaw = THREE.MathUtils.clamp(l.yaw + turn * KEY_SPEED * delta, -MAX_YAW, MAX_YAW);

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { TABLE_RADIUS, TABLE_BACK, TABLE_TOP, SHOE_POS } from '../layout.js';
+import { TABLE_RADIUS, TABLE_BACK, TABLE_TOP } from '../layout.js';
 import { makeFeltTexture } from '../textures.js';
 
 // Blackjack-Form: Halbkreis zu den Spielern (+z), gerade Kante beim Dealer (-z).
@@ -54,18 +54,13 @@ export default function Table() {
         <boxGeometry args={[2.6, TABLE_TOP - 0.1, 1.2]} />
         <meshStandardMaterial color="#1a100b" roughness={0.8} />
       </mesh>
-      {/* Kartenschlitten */}
-      <mesh position={SHOE_POS} rotation={[0, -0.35, 0]} castShadow>
-        <boxGeometry args={[0.28, 0.14, 0.42]} />
-        <meshStandardMaterial color="#3a1010" roughness={0.6} />
-      </mesh>
       {/* ein paar Chip-Stapel */}
       {[
         [-0.55, '#b3261e', 6],
         [-0.38, '#e8e0cc', 4],
         [-0.21, '#1f4f8a', 8],
       ].map(([x, color, count]) => (
-        <mesh key={x} position={[x, TABLE_TOP + count * 0.006, -0.32]} castShadow>
+        <mesh key={x} position={[x - 0.35, TABLE_TOP + count * 0.006, -0.3]} castShadow>
           <cylinderGeometry args={[0.065, 0.065, count * 0.012, 24]} />
           <meshStandardMaterial color={color} roughness={0.5} />
         </mesh>

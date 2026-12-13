@@ -14,7 +14,7 @@ async function copyText(text) {
   }
 }
 
-export default function Hud({ room, playerId, hasCard, cardReady, peeking, onTogglePeek, onLeave }) {
+export default function Hud({ room, playerId, hasCard, cardReady, held, flippedOnce, onTogglePeek, onFlip, onLeave }) {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -47,7 +47,11 @@ export default function Hud({ room, playerId, hasCard, cardReady, peeking, onTog
   } else if (!cardReady) {
     status = 'Der Dealer teilt aus …';
   } else {
-    status = peeking ? 'Lass niemanden mitlesen.' : 'Tippe auf deine Karte (oder Leertaste), um sie anzusehen.';
+    status = !held
+      ? 'Klick auf deine Karte (oder Leertaste), um sie aufzunehmen.'
+      : flippedOnce
+        ? 'Lass niemanden mitlesen.'
+        : 'Ziehen zum Umdrehen (oder F).';
   }
 
   return (
@@ -90,9 +94,16 @@ export default function Hud({ room, playerId, hasCard, cardReady, peeking, onTog
 
           <div className="buttons">
             {inRound && hasCard && (
-              <button className="primary" disabled={!cardReady} onClick={onTogglePeek}>
-                {peeking ? 'Karte verdecken' : 'Karte ansehen'}
-              </button>
+              <>
+                {held && (
+                  <button className="secondary" onClick={onFlip}>
+                    Umdrehen
+                  </button>
+                )}
+                <button className="primary" disabled={!cardReady} onClick={onTogglePeek}>
+                  {held ? 'Karte ablegen' : 'Karte aufnehmen'}
+                </button>
+              </>
             )}
             {isHost && (
               <>

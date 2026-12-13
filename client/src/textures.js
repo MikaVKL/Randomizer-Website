@@ -20,19 +20,26 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawTrefoil(ctx, cx, cy, size, color) {
+/** Vierzackiger Stern mit nach innen gewölbten Seiten (wie auf der Rückseite). */
+function drawStar(ctx, cx, cy, w, h, fill, stroke) {
+  const pinch = 0.16;
   ctx.save();
-  ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(cx, cy, size * 0.16, 0, Math.PI * 2);
-  ctx.fill();
-  for (let i = 0; i < 3; i++) {
-    const start = -Math.PI / 2 - Math.PI / 6 + (i * 2 * Math.PI) / 3;
-    ctx.beginPath();
-    ctx.arc(cx, cy, size, start, start + Math.PI / 3);
-    ctx.arc(cx, cy, size * 0.27, start + Math.PI / 3, start, true);
-    ctx.closePath();
+  ctx.moveTo(cx, cy - h);
+  ctx.quadraticCurveTo(cx + w * pinch, cy - h * pinch, cx + w, cy);
+  ctx.quadraticCurveTo(cx + w * pinch, cy + h * pinch, cx, cy + h);
+  ctx.quadraticCurveTo(cx - w * pinch, cy + h * pinch, cx - w, cy);
+  ctx.quadraticCurveTo(cx - w * pinch, cy - h * pinch, cx, cy - h);
+  ctx.closePath();
+  if (fill) {
+    ctx.fillStyle = fill;
     ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = Math.max(2, w * 0.08);
+    ctx.lineJoin = 'round';
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -73,110 +80,78 @@ function wrapLines(ctx, text, maxWidth) {
 }
 
 let backTexture;
+/** Rückseite: Grafik aus client/public/card-back.png */
 export function getCardBackTexture() {
-  if (backTexture) return backTexture;
-  const W = 512;
-  const H = 722;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-
-  ctx.fillStyle = '#f1e8d6';
-  roundRect(ctx, 0, 0, W, H, 34);
-  ctx.fill();
-  ctx.fillStyle = '#5a1414';
-  roundRect(ctx, 22, 22, W - 44, H - 44, 22);
-  ctx.fill();
-
-  ctx.save();
-  roundRect(ctx, 22, 22, W - 44, H - 44, 22);
-  ctx.clip();
-  ctx.strokeStyle = 'rgba(255, 210, 150, 0.13)';
-  ctx.lineWidth = 6;
-  for (let i = -H; i < W + H; i += 30) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i + H, H);
-    ctx.moveTo(i + H, 0);
-    ctx.lineTo(i, H);
-    ctx.stroke();
+  if (!backTexture) {
+    backTexture = new THREE.TextureLoader().load('/card-back.png');
+    backTexture.colorSpace = THREE.SRGBColorSpace;
+    backTexture.anisotropy = 8;
   }
-  ctx.restore();
-
-  ctx.strokeStyle = '#d8b46a';
-  ctx.lineWidth = 5;
-  roundRect(ctx, 44, 44, W - 88, H - 88, 16);
-  ctx.stroke();
-
-  ctx.fillStyle = '#5a1414';
-  ctx.beginPath();
-  ctx.arc(W / 2, H / 2, 118, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#d8b46a';
-  ctx.lineWidth = 6;
-  ctx.stroke();
-  drawTrefoil(ctx, W / 2, H / 2, 92, '#d8b46a');
-
-  backTexture = toTexture(canvas);
   return backTexture;
 }
 
 export function makeCardFaceTexture(card) {
-  const W = 512;
-  const H = 722;
+  const W = 580;
+  const H = 863;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
   const isImpostor = card.role === 'impostor';
-  const accent = isImpostor ? '#a3201a' : '#2e6b3c';
+  const accent = isImpostor ? '#ff5d5d' : '#8fe3a8';
 
-  ctx.fillStyle = '#f4ecdc';
+  // Rahmen wie auf der Rückseite: heller Lavendel-Rand, dunkelblaue Fläche
+  const frame = ctx.createLinearGradient(0, 0, W, H);
+  frame.addColorStop(0, '#dcdcfa');
+  frame.addColorStop(1, '#a9abe6');
+  ctx.fillStyle = frame;
   roundRect(ctx, 0, 0, W, H, 34);
   ctx.fill();
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 8;
-  roundRect(ctx, 22, 22, W - 44, H - 44, 22);
+  const inner = ctx.createRadialGradient(W / 2, H * 0.62, 40, W / 2, H / 2, H * 0.7);
+  inner.addColorStop(0, '#26348a');
+  inner.addColorStop(1, '#141a52');
+  ctx.fillStyle = inner;
+  roundRect(ctx, 34, 34, W - 68, H - 68, 20);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(190, 195, 255, 0.35)';
+  ctx.lineWidth = 2;
+  roundRect(ctx, 50, 50, W - 100, H - 100, 14);
   ctx.stroke();
 
-  // Eckzeichen wie bei Spielkarten
-  const corner = (x, y, rotation) => {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rotation);
-    if (isImpostor) drawTrefoil(ctx, 0, 0, 26, accent);
-    else drawCheck(ctx, 0, 0, 20, accent);
-    ctx.restore();
-  };
-  corner(70, 72, 0);
-  corner(W - 70, H - 72, Math.PI);
+  // Symbol mit Leuchten
+  ctx.save();
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 28;
+  if (isImpostor) drawStar(ctx, W / 2, 270, 92, 140, 'rgba(255, 93, 93, 0.25)', accent);
+  else drawCheck(ctx, W / 2, 270, 92, accent);
+  ctx.restore();
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = accent;
-  let titleSize = 74;
+  let titleSize = 76;
   ctx.font = `bold ${titleSize}px ${SERIF}`;
-  while (ctx.measureText(card.title).width > W - 150 && titleSize > 30) {
+  while (ctx.measureText(card.title).width > W - 140 && titleSize > 30) {
     titleSize -= 4;
     ctx.font = `bold ${titleSize}px ${SERIF}`;
   }
-  ctx.fillText(card.title, W / 2, 150);
-
-  if (isImpostor) drawTrefoil(ctx, W / 2, 285, 78, accent);
-  else drawCheck(ctx, W / 2, 285, 64, accent);
+  ctx.save();
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 18;
+  ctx.fillText(card.title, W / 2, 485);
+  ctx.restore();
 
   // Buff = grün mit Plus, Debuff = rot mit Minus, ohne Effekt neutral
-  const effectColor = { buff: '#2e7d32', debuff: '#b3261e' }[card.effectType] ?? '#6d5d48';
+  const effectColor = { buff: '#7ee08f', debuff: '#ff8a7a' }[card.effectType] ?? '#b9bdf0';
   const effectSign = { buff: '+  ', debuff: '−  ' }[card.effectType] ?? '';
   ctx.fillStyle = effectColor;
-  ctx.font = `bold 28px ${SERIF}`;
-  ctx.fillText(effectSign + card.label.toUpperCase().split('').join(' '), W / 2, 405);
-  ctx.fillRect(W / 2 - 90, 428, 180, 3);
+  ctx.font = `bold 26px ${SERIF}`;
+  ctx.fillText(effectSign + card.label.toUpperCase().split('').join(' '), W / 2, 565);
+  ctx.fillRect(W / 2 - 90, 588, 180, 2);
 
-  ctx.fillStyle = '#2a211a';
-  const box = { top: 455, bottom: H - 70, width: W - 120 };
-  let size = 34;
+  ctx.fillStyle = '#e8eaff';
+  const box = { top: 610, bottom: H - 75, width: W - 130 };
+  let size = 32;
   let lines;
   for (; size >= 18; size -= 2) {
     ctx.font = `${size}px ${SERIF}`;
@@ -255,7 +230,7 @@ export function makeFeltTexture() {
   arcText('DER DEALER SIEHT ALLES  •  DER IMPOSTOR NIMMT ALLES', 1.32, 54, 6);
   arcText('VERTRAU NIEMANDEM', 0.78, 46, 10);
 
-  drawTrefoil(ctx, cx, cy + 0.32 * PX, 0.2 * PX, 'rgba(216, 180, 106, 0.35)');
+  drawStar(ctx, cx, cy + 0.32 * PX, 0.12 * PX, 0.18 * PX, null, 'rgba(216, 180, 106, 0.45)');
 
   const texture = toTexture(canvas);
   texture.repeat.set(1 / (2 * R), 1 / (R + TABLE_BACK));

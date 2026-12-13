@@ -18,7 +18,9 @@ export default function App() {
   const [room, setRoom] = useState(null);
   const [card, setCard] = useState(null);
   const [connected, setConnected] = useState(socket.connected);
-  const [peeking, setPeeking] = useState(false);
+  const [peeking, setPeeking] = useState(false); // eigene Karte in der Bildschirmmitte
+  const [flipRequest, setFlipRequest] = useState(0);
+  const [flippedOnce, setFlippedOnce] = useState(false);
   const [dealStart, setDealStart] = useState(-Infinity);
   const [cardReady, setCardReady] = useState(false);
   const lastRound = useRef(null);
@@ -51,6 +53,7 @@ export default function App() {
         setDealStart(lastRound.current === null ? -Infinity : performance.now());
         lastRound.current = state.round;
         setPeeking(false);
+        setFlippedOnce(false);
       }
       setRoom(state);
     };
@@ -98,16 +101,27 @@ export default function App() {
   const togglePeek = useCallback(() => {
     if (canPeek) setPeeking((p) => !p);
   }, [canPeek]);
+  const holding = peeking && canPeek;
+  const requestFlip = useCallback(() => {
+    if (holding) setFlipRequest((n) => n + 1);
+  }, [holding]);
+  const onFlipped = useCallback(() => setFlippedOnce(true), []);
 
+  // Leertaste: Karte holen/ablegen, F: umdrehen
   useEffect(() => {
     const onKey = (e) => {
-      if (e.code !== 'Space' || e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement || e.target instanceof HTMLSelectElement) return;
-      e.preventDefault();
-      togglePeek();
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLButtonElement || t instanceof HTMLSelectElement) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePeek();
+      } else if (e.code === 'KeyF') {
+        requestFlip();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [togglePeek]);
+  }, [togglePeek, requestFlip]);
 
   const create = async (name) => {
     const res = await emitWithAck('room:create', { playerId, name });
@@ -131,7 +145,9 @@ export default function App() {
         room={room}
         playerId={playerId}
         card={myCard}
-        peeking={peeking && canPeek}
+        held={holding}
+        flipRequest={flipRequest}
+        onFlipped={onFlipped}
         dealStart={dealStart}
         onCardClick={togglePeek}
         onLook={onLook}
@@ -143,8 +159,10 @@ export default function App() {
           playerId={playerId}
           hasCard={!!myCard}
           cardReady={canPeek}
-          peeking={peeking && canPeek}
+          held={holding}
+          flippedOnce={flippedOnce}
           onTogglePeek={togglePeek}
+          onFlip={requestFlip}
           onLeave={leave}
         />
       ) : (

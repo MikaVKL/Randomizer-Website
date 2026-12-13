@@ -37,7 +37,16 @@ Das baut die Seite, startet den Server und öffnet einen Cloudflare-Tunnel. In d
 
 1. Öffne den Link selbst, gib deinen Namen ein und klicke auf **Neuen Tisch eröffnen**.
 2. Klicke auf **Einladungslink** und schick ihn deinen Freunden. Sie landen direkt an deinem Tisch.
-3. Wenn alle sitzen: **Karten austeilen**. Jeder tippt auf seine Karte, um sie anzusehen.
+3. Wenn alle sitzen: **Karten austeilen**. Der Dealer wischt das Deck über den Tisch, jeder bekommt eine Karte.
+
+### Steuerung
+
+| Aktion | Maus / Touch | Tastatur |
+|---|---|---|
+| Umschauen | Ziehen | A/D, W/S oder Pfeiltasten |
+| Wieder geradeaus schauen | Doppelklick | – |
+| Eigene Karte aufnehmen / ablegen | Klick auf die Karte | Leertaste |
+| Karte umdrehen (wenn aufgenommen) | Seitlich ziehen, über die Hälfte schnappt sie um | F |
 
 Der Link ändert sich bei jedem Start. Beenden mit `Strg + C`.
 
@@ -90,4 +99,5 @@ Startet Server (Port 3000) und Vite (Port 5173) mit Live-Reload: http://localhos
 - `client/src/ui/DeckEditor.jsx`: Karten-Editor für den Host
 - `client/src/scene/`: 3D-Szene (Tisch, Dealer, Plätze, Karten)
 - `client/src/ui/`: Startseite und Bedienoberfläche
-- `client/src/textures.js`: Kartenvorder- und -rückseite, Filz
+- `client/src/textures.js`: Kartenvorderseite und Filz
+- `client/public/card-back.png`: Kartenrückseite (einfach durch eine andere Grafik ersetzen, Seitenverhältnis ca. 2:3)
