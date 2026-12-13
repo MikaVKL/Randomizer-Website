@@ -38,7 +38,7 @@ function Lamp() {
   );
 }
 
-export default function Scene({ room, playerId, card, held, flipRequest, onFlipped, dealStart, onCardClick, onLook }) {
+export default function Scene({ room, playerId, card, held, flipRequest, onFlipped, dealStart, onCardClick, onLook, onSecret }) {
   const players = room?.players ?? [];
   const angles = seatAngles(players.length);
   const angleOf = new Map(players.map((p, i) => [p.id, angles[i]]));
@@ -69,7 +69,7 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
         <pointLight position={[0, 2.4, -3]} color="#ff5533" intensity={0.8} decay={0} distance={8} />
         <Lamp />
 
-        <Room />
+        <Room onSecret={onSecret} />
 
         <Table />
         <Dealer targets={dealt.map((d) => d.angle)} dealStart={dealStart} hue={room?.phase === 'dealt' ? room.hue ?? 0 : 0} />
@@ -103,8 +103,6 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
         ))}
         <CameraRig seatAngle={myAngle} onLook={onLook} lookEnabled={!held} holding={held} focus={focus} />
       </Canvas>
-      {/* Eigene Ansicht beim Zoomen: Blick durchs Monokel */}
-      <div className="monocle" aria-hidden="true" />
     </div>
   );
 }

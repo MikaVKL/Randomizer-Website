@@ -16,6 +16,8 @@ const MAX_IMPOSTORS = 5;
 const HOST_HANDOFF_MS = 30_000;
 const EMPTY_ROOM_TTL_MS = 15 * 60_000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+// Geheime Figuren (müssen zu client/src/scene/skins.jsx passen)
+const SKINS = new Set(['kapitaen', 'hawaii', 'blechmann']);
 
 // ---------------------------------------------------------------------------
 // Zufall (kryptografisch, damit niemand Muster findet)
@@ -111,7 +113,13 @@ function publicState(room) {
     // Die gewürfelte Impostor-Anzahl ist bewusst NICHT enthalten.
     hue: room.hue,
     dealOrder: room.dealOrder,
-    players: room.players.map((p) => ({ id: p.id, name: p.name, connected: isConnected(p), look: p.look ?? null })),
+    players: room.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      connected: isConnected(p),
+      look: p.look ?? null,
+      skin: p.skin ?? null,
+    })),
     decks: [...getDecks().values()].map((d) => ({ id: d.id, name: d.name })),
   };
 }
@@ -290,6 +298,15 @@ io.on('connection', (socket) => {
       zoom: payload?.zoom === true,
     };
     socket.to(room.code).volatile.emit('look', { id: player.id, ...player.look });
+  });
+
+  // Geheime Figur wählen (null = normale Figur)
+  socket.on('player:skin', (payload) => {
+    const ctx = context();
+    if (!ctx) return;
+    const skin = payload?.skin;
+    ctx.player.skin = typeof skin === 'string' && SKINS.has(skin) ? skin : null;
+    broadcast(ctx.room);
   });
 
   socket.on('room:leave', () => {

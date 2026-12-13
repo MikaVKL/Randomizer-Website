@@ -55,7 +55,6 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
   const look = useRef({ yaw: 0, pitch: 0 }); // tatsächliche, weich nachgeführte Richtung
   const keys = useRef(new Set());
   const sent = useRef({ yaw: 99, pitch: 99, holding: false, zoom: false, at: 0 });
-  const monocle = useRef(0);
   const zoom = useRef({ wheel: 1, rightHeld: false, current: 1 });
   const focusRef = useRef(focus);
   focusRef.current = focus;
@@ -194,14 +193,8 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       zoomTarget = Math.max(z.wheel, z.rightHeld ? HOLD_ZOOM : 1, focusing ? FOCUS_ZOOM : 1);
     }
     z.current = THREE.MathUtils.damp(z.current, zoomTarget, focusing ? 2.5 : 8, delta);
-    // Selbst gezoomt (nicht der automatische Blick zur Karte): Figur hebt ein Monokel,
-    // in der eigenen Ansicht erscheint der Monokel-Rand.
+    // Selbst gezoomt (nicht der automatische Blick zur Karte): die eigene Figur hebt bei den anderen ein Monokel.
     const zooming = seated && !holding && (z.wheel > 1.15 || z.rightHeld);
-    const m = THREE.MathUtils.damp(monocle.current, zooming ? Math.min(1, (z.current - 1) / 0.35) : 0, 10, delta);
-    if (Math.abs(m - monocle.current) > 0.002 || (m === 0) !== (monocle.current === 0)) {
-      monocle.current = m < 0.01 ? 0 : m;
-      document.documentElement.style.setProperty('--monocle', monocle.current.toFixed(3));
-    }
 
     const portrait = size.width < size.height;
     const baseFov = seated ? (portrait ? 85 : 68) : portrait ? 70 : 55;

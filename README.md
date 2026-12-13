@@ -49,6 +49,12 @@ Das baut die Seite, startet den Server und öffnet einen Cloudflare-Tunnel. In d
 
 **Neu austeilen** während einer Runde fragt vorher nach.
 
+### Geheimnis
+
+An der Bar stehen im obersten Regal drei Flaschen, die etwas stärker leuchten. Wer sie in der richtigen
+Reihenfolge anklickt (von rechts nach links), öffnet das Hinterzimmer und kann eine geheime Figur wählen.
+Alle am Tisch sehen die gewählte Figur.
+
 ### Steuerung
 
 | Aktion | Maus / Touch | Tastatur |
@@ -58,6 +64,7 @@ Das baut die Seite, startet den Server und öffnet einen Cloudflare-Tunnel. In d
 | Zoomen (deine Figur hebt ein Monokel) | Mausrad oder rechte Maustaste halten / Handy: zwei Finger auseinander | – |
 | Eigene Karte aufnehmen / ablegen | Klick auf die Karte | Leertaste |
 | Karte umdrehen (wenn aufgenommen) | Seitlich ziehen, über die Hälfte schnappt sie um | F |
+| Karte wieder ablegen | Doppelklick | Leertaste |
 
 Der Link ändert sich bei jedem Start. Beenden mit `Strg + C`.
 

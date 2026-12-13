@@ -136,18 +136,22 @@ export default function DealtCard({ ownerId, index, angle, card, hue = 0, mine, 
       if (Math.round(f.target / Math.PI) % 2 !== 0) onFlipped?.();
       drag = null;
     };
+    // Doppelklick: Karte wieder auf den Tisch legen
+    const onDouble = () => onClick?.();
     el.addEventListener('pointerdown', onDown);
+    el.addEventListener('dblclick', onDouble);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     return () => {
       el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('dblclick', onDouble);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       flip.current.dragging = false;
     };
-  }, [mine, held, gl, onFlipped]);
+  }, [mine, held, gl, onFlipped, onClick]);
 
   useFrame(({ camera }, rawDelta) => {
     const delta = Math.min(rawDelta, 1 / 30);

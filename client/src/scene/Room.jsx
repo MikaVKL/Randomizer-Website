@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 
 /*
@@ -265,8 +266,63 @@ function Sconce({ position, rotationY, glow }) {
 
 const BOTTLE_COLORS = ['#3d7a3a', '#8a4a1c', '#c9a35a', '#2f4f7a', '#7a1f2a', '#d8d2c0', '#5b3a1e'];
 
-function Bar() {
+// Drei auffälligere Flaschen im obersten Regal. In der richtigen Reihenfolge
+// (von rechts nach links) angeklickt, öffnet sich das Geheimmenü.
+const SECRET_SHELF = 2;
+const SECRET_BOTTLES = [
+  { slot: 11, color: '#3fe0ff' }, // rechts: zuerst
+  { slot: 7, color: '#ffd23f' },
+  { slot: 3, color: '#ff4fd8' }, // links: zuletzt
+];
+const bottleX = (slot) => -1.95 + slot * 0.3;
+const shelfY = (shelf) => 1.45 + shelf * 0.55;
+
+function SecretBottle({ index, color, onPick }) {
+  const material = useRef();
+  const flash = useRef(0);
+  useFrame((_, delta) => {
+    flash.current = Math.max(0, flash.current - delta * 2.5);
+    material.current.emissiveIntensity = 0.75 + flash.current * 2;
+  });
+  const { slot } = SECRET_BOTTLES[index];
+  return (
+    <group position={[bottleX(slot), shelfY(SECRET_SHELF) + 0.16, 0.02]}>
+      <mesh>
+        <cylinderGeometry args={[0.055, 0.06, 0.3, 12]} />
+        <meshStandardMaterial ref={material} color={color} emissive={color} emissiveIntensity={0.75} roughness={0.15} />
+      </mesh>
+      <mesh position={[0, 0.2, 0]}>
+        <cylinderGeometry args={[0.018, 0.03, 0.1, 8]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.5} roughness={0.15} />
+      </mesh>
+      {/* großzügige, unsichtbare Klickfläche, damit man die Flasche auch aus der Ferne trifft */}
+      <mesh
+        position={[0, 0.05, 0]}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.delta > 6) return;
+          flash.current = 1;
+          onPick(index);
+        }}
+      >
+        <boxGeometry args={[0.24, 0.5, 0.2]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
+function Bar({ onSecret }) {
   const bottles = useRef();
+  const progress = useRef(0);
+  const pick = (index) => {
+    if (index === progress.current) progress.current += 1;
+    else progress.current = index === 0 ? 1 : 0; // falsche Flasche: von vorn (erste zählt sofort)
+    if (progress.current === SECRET_BOTTLES.length) {
+      progress.current = 0;
+      onSecret?.();
+    }
+  };
   const count = 3 * 14;
   useLayoutEffect(() => {
     const m = new THREE.Matrix4();
@@ -275,7 +331,9 @@ function Bar() {
     for (let shelf = 0; shelf < 3; shelf += 1) {
       for (let b = 0; b < 14; b += 1) {
         const h = 0.75 + Math.random() * 0.5;
-        m.makeScale(1, h, 1);
+        // Plätze der geheimen Flaschen frei lassen
+        const hidden = shelf === SECRET_SHELF && SECRET_BOTTLES.some((sb) => sb.slot === b);
+        m.makeScale(hidden ? 0 : 1, hidden ? 0 : h, hidden ? 0 : 1);
         m.setPosition(-1.95 + b * 0.3 + (Math.random() - 0.5) * 0.08, 1.45 + shelf * 0.55 + 0.13 * h, 0);
         bottles.current.setMatrixAt(i, m);
         bottles.current.setColorAt(i, color.set(BOTTLE_COLORS[(b * 3 + shelf * 5) % BOTTLE_COLORS.length]));
@@ -288,6 +346,9 @@ function Bar() {
 
   return (
     <group position={[0, 0, -HALF + 0.25]}>
+      {SECRET_BOTTLES.map((bottle, index) => (
+        <SecretBottle key={bottle.slot} index={index} color={bottle.color} onPick={pick} />
+      ))}
       {/* beleuchtete Rückwand */}
       <mesh position={[0, 2.05, -0.2]}>
         <planeGeometry args={[4.6, 1.8]} />
@@ -361,7 +422,7 @@ function BackgroundTable({ position }) {
   );
 }
 
-export default function Room() {
+export default function Room({ onSecret }) {
   const { carpet, ceiling, warmGlow } = useMemo(
     () => ({ carpet: makeCarpet(), ceiling: makeCeiling(), warmGlow: makeGlow('rgba(255, 190, 110, 0.9)') }),
     [],
@@ -407,7 +468,7 @@ export default function Room() {
         <Sconce key={i} position={position} rotationY={rotationY} glow={warmGlow} />
       ))}
 
-      <Bar />
+      <Bar onSecret={onSecret} />
 
       {[-4.2, -2.9, 2.9, 4.2].map((z, i) => (
         <SlotMachine key={`l${z}`} position={[-HALF + 0.4, 0, z]} rotationY={Math.PI / 2} color={SCREEN_COLORS[i]} />

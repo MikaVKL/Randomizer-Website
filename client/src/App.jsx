@@ -6,6 +6,7 @@ import { syncLooks } from './looks.js';
 import Scene from './scene/Scene.jsx';
 import Landing from './ui/Landing.jsx';
 import Hud from './ui/Hud.jsx';
+import SecretMenu from './ui/SecretMenu.jsx';
 
 function setUrlRoom(code) {
   const url = new URL(location.href);
@@ -19,6 +20,7 @@ export default function App() {
   const [room, setRoom] = useState(null);
   const [card, setCard] = useState(null);
   const [connected, setConnected] = useState(socket.connected);
+  const [secretOpen, setSecretOpen] = useState(false);
   const [peeking, setPeeking] = useState(false); // eigene Karte in der Bildschirmmitte
   const [flipRequest, setFlipRequest] = useState(0);
   const [flippedOnce, setFlippedOnce] = useState(false);
@@ -165,6 +167,7 @@ export default function App() {
         dealStart={dealStart}
         onCardClick={togglePeek}
         onLook={onLook}
+        onSecret={() => setSecretOpen(true)}
       />
       {room && lookHint && <div className="look-hint">Maus bewegen (Handy: ziehen) zum Umschauen</div>}
       {room ? (
@@ -181,6 +184,9 @@ export default function App() {
         />
       ) : (
         <Landing onCreate={create} onJoin={join} connected={connected} />
+      )}
+      {room && secretOpen && (
+        <SecretMenu current={room.players.find((p) => p.id === playerId)?.skin ?? null} onClose={() => setSecretOpen(false)} />
       )}
       {!connected && <div className="banner">Keine Verbindung zum Server, verbinde neu …</div>}
     </>

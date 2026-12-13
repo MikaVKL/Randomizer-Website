@@ -4,6 +4,7 @@ import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { CARD_W, LOOK_BASE_PITCH, SEAT_RADIUS, TABLE_TOP, hueFromString, polar } from '../layout.js';
 import { looks } from '../looks.js';
+import { SkinBody, SkinHead, makeSkinMats } from './skins.jsx';
 
 /*
  * Spielerfigur im Anzug am eigenen Platz. Lokales Koordinatensystem: +z zeigt zum Tisch.
@@ -27,7 +28,7 @@ const HOLD_HAND = new THREE.Vector3(CARD_W / 2 + 0.015, 1.135, 0.42);
 // Eigene Hände, solange man die Karte in der Bildschirmmitte hält: aus dem Bild nehmen
 const LAP_HAND = new THREE.Vector3(0.16, 0.78, 0.3);
 // Monokel vor dem rechten Auge (Kopf-Koordinaten); die rechte Hand ist lokal -x
-const MONOCLE_EYE = [-0.058, 0.035, 0.158];
+const MONOCLE_EYE = new THREE.Vector3(-0.058, 0.035, 0.178);
 const MONOCLE_GRIP = new THREE.Vector3(-0.085, -0.03, 0.2);
 
 const SKIN_TONES = ['#f1c9a5', '#e0ac85', '#c68863', '#9a6242', '#6e4630', '#f5d5bd'];
@@ -50,6 +51,7 @@ const tmp = {
   mid: new THREE.Vector3(),
   a: new THREE.Vector3(),
   b: new THREE.Vector3(),
+  offset: new THREE.Vector3(),
 };
 
 /** Zylinder (Höhe 1, entlang y) zwischen zwei Punkten aufspannen. */
@@ -105,7 +107,7 @@ function Arm({ armRef, mats, side }) {
       <mesh ref={elbow} material={mats.jacket}>
         <sphereGeometry args={[0.05, 10, 8]} />
       </mesh>
-      <mesh ref={fore} material={mats.jacket}>
+      <mesh ref={fore} material={mats.sleeveLower}>
         <cylinderGeometry args={[0.042, 0.05, 1, 10]} />
       </mesh>
       <group ref={hand}>
@@ -176,6 +178,7 @@ function Hat({ type, mats }) {
 }
 
 export default function Seat({ player, angle, isHost, isMe, selfHolding = false }) {
+  const skinId = player.skin || null; // geheime Figur oder null
   // Namensschilder liegen über dem 3D-Bild; beim Ansehen der eigenen Karte ausblenden.
   const [x, , z] = polar(angle, SEAT_RADIUS);
   const head = useRef();
@@ -199,7 +202,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false 
 
   const mats = useMemo(() => {
     const m = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
-    return {
+    const base = {
       jacket: m(`hsl(${look.hue}, 38%, 30%)`, { roughness: 0.8 }),
       lapel: m(`hsl(${look.hue}, 38%, 20%)`, { roughness: 0.6 }),
       shirt: m('#ece8de', { roughness: 0.7 }),
@@ -224,7 +227,10 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false 
       chairWood: m('#3b2418', { roughness: 0.55 }),
       chairCushion: m('#6e1a1d', { roughness: 0.9 }),
     };
-  }, [look]);
+    base.sleeveLower = base.jacket;
+    base.shin = base.trousers;
+    return { ...base, ...makeSkinMats(skinId) };
+  }, [look, skinId]);
 
   // Abwesende Spieler halb durchsichtig
   useEffect(() => {
@@ -280,10 +286,18 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false 
       solveArm(arm, tmp.shoulder, tmp.hand, side);
     }
 
-    // Monokel: wächst aus der Hand und sitzt dann vor dem Auge
+    // Monokel: entsteht in der Hand, wandert mit ihr nach oben und sitzt am Ende vor dem Auge.
+    // Position = Hand + (Auge - Griff) im Kopf-Koordinatensystem; bei vollem Zug liegt die Hand am Griff.
     if (monocle.current) {
-      monocle.current.visible = p.monocle > 0.02;
-      monocle.current.scale.setScalar(Math.min(1, p.monocle * 1.4));
+      const m = monocle.current;
+      m.visible = p.monocle > 0.02;
+      if (m.visible) {
+        tmp.offset.subVectors(MONOCLE_EYE, MONOCLE_GRIP).applyQuaternion(head.current.quaternion);
+        m.position.copy(rightArm.current.hand.position).add(tmp.offset);
+        m.quaternion.copy(head.current.quaternion);
+        // in der ersten Hälfte der Bewegung in der Hand "aufklappen"
+        m.scale.setScalar(THREE.MathUtils.smoothstep(p.monocle, 0.02, 0.45));
+      }
     }
   });
 
@@ -309,6 +323,19 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false 
         <boxGeometry args={[0.38, 0.52, 0.03]} />
       </mesh>
 
+      {/* Monokel mit Kettchen (Position pro Frame: in der Hand, dann vor dem Auge) */}
+      <group ref={monocle} visible={false}>
+        <mesh position={[0, 0, 0]} material={mats.brass}>
+          <torusGeometry args={[0.034, 0.0045, 8, 24]} />
+        </mesh>
+        <mesh position={[0, 0, 0]} material={mats.glass}>
+          <circleGeometry args={[0.032, 20]} />
+        </mesh>
+        <mesh position={[-0.03, -0.09, 0]} rotation={[0, 0, -0.25]} material={mats.brass}>
+          <cylinderGeometry args={[0.0018, 0.0018, 0.16, 4]} />
+        </mesh>
+      </group>
+
       {/* Arme und Hände (auch in der Ego-Perspektive sichtbar) */}
       <Arm armRef={leftArm} mats={mats} side={1} />
       <Arm armRef={rightArm} mats={mats} side={-1} />
@@ -321,7 +348,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false 
             <mesh position={[side * 0.1, 0.68, 0.16]} rotation={[Math.PI / 2, 0, 0]} material={mats.trousers}>
               <capsuleGeometry args={[0.07, 0.3, 4, 10]} />
             </mesh>
-            <mesh position={[side * 0.1, 0.36, 0.36]} material={mats.trousers}>
+            <mesh position={[side * 0.1, 0.36, 0.36]} material={mats.shin}>
               <capsuleGeometry args={[0.06, 0.55, 4, 10]} />
             </mesh>
             <mesh position={[side * 0.1, 0.04, 0.42]} scale={[1, 0.6, 1.6]} material={mats.shoe}>
@@ -331,6 +358,10 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false 
         ))}
 
         <group ref={body}>
+          {skinId ? (
+            <SkinBody id={skinId} mats={mats} />
+          ) : (
+            <>
           {/* Oberkörper im Sakko */}
           <mesh position={[0, 1.0, 0]} scale={[1, 1, 0.72]} material={mats.jacket} castShadow>
             <capsuleGeometry args={[0.2, 0.36, 6, 16]} />
@@ -373,9 +404,15 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false 
           <mesh position={[0, 1.31, 0]} material={mats.shirt}>
             <cylinderGeometry args={[0.075, 0.08, 0.05, 14]} />
           </mesh>
+            </>
+          )}
         </group>
 
         <group ref={head} position={[0, HEAD_Y, 0]}>
+          {skinId ? (
+            <SkinHead id={skinId} mats={mats} />
+          ) : (
+            <>
           <mesh scale={[0.95, 1.05, 1]} material={mats.skin} castShadow>
             <sphereGeometry args={[0.155, 24, 18]} />
           </mesh>
@@ -414,19 +451,9 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false 
             </mesh>
           )}
           <Hat type={look.hat} mats={mats} />
+            </>
+          )}
 
-          {/* Monokel vor dem rechten Auge, mit Kettchen */}
-          <group ref={monocle} position={MONOCLE_EYE} visible={false}>
-            <mesh position={[0, 0, 0.02]} material={mats.brass}>
-              <torusGeometry args={[0.034, 0.0045, 8, 24]} />
-            </mesh>
-            <mesh position={[0, 0, 0.02]} material={mats.glass}>
-              <circleGeometry args={[0.032, 20]} />
-            </mesh>
-            <mesh position={[-0.03, -0.09, 0]} rotation={[0, 0, -0.25]} material={mats.brass}>
-              <cylinderGeometry args={[0.0018, 0.0018, 0.16, 4]} />
-            </mesh>
-          </group>
         </group>
 
         {!isMe && !selfHolding && (
