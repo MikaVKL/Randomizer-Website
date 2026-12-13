@@ -2,12 +2,13 @@ import { useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Sparkles } from '@react-three/drei';
 import * as THREE from 'three';
-import { seatAngles } from '../layout.js';
+import { cardLandTime, seatAngles } from '../layout.js';
 import Table from './Table.jsx';
 import Dealer from './Dealer.jsx';
 import Seat from './Seat.jsx';
 import DealtCard from './DealtCard.jsx';
 import CameraRig from './CameraRig.jsx';
+import Room from './Room.jsx';
 
 function Lamp() {
   const light = useRef();
@@ -57,20 +58,27 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
       ? room.dealOrder.map((id, index) => ({ id, index, angle: angleOf.get(id) })).filter((d) => d.angle != null)
       : [];
 
+  // Kurz bevor die eigene Karte landet: Blick dorthin und leicht heranzoomen (nur bei live gesehenem Austeilen)
+  const myDeal = dealt.find((d) => d.id === playerId);
+  const focus =
+    myDeal && Number.isFinite(dealStart)
+      ? {
+          start: dealStart + (cardLandTime(myDeal.index) - 0.45) * 1000,
+          end: dealStart + (cardLandTime(myDeal.index) + 1.6) * 1000,
+        }
+      : null;
+
   return (
     <div className="scene">
       <Canvas shadows dpr={[1, 2]} camera={{ fov: 55, near: 0.05, far: 60, position: [0, 3.4, 6] }}>
         <color attach="background" args={['#07060a']} />
-        <fog attach="fog" args={['#07060a', 6, 17]} />
+        <fog attach="fog" args={['#07060a', 9, 22]} />
         <ambientLight intensity={0.85} color="#8a90b8" />
         <hemisphereLight args={['#9aa4ff', '#3a2416', 0.55]} />
         <pointLight position={[0, 2.4, -3]} color="#ff5533" intensity={0.8} decay={0} distance={8} />
         <Lamp />
 
-        <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <planeGeometry args={[40, 40]} />
-          <meshStandardMaterial color="#1c130d" roughness={0.95} />
-        </mesh>
+        <Room />
 
         <Table />
         <Dealer targets={dealt.map((d) => d.angle)} dealStart={dealStart} />
@@ -102,7 +110,7 @@ export default function Scene({ room, playerId, card, held, flipRequest, onFlipp
         ))}
 
         <Sparkles count={70} scale={[9, 3.5, 9]} position={[0, 2, 0]} size={1.6} speed={0.15} opacity={0.35} color="#ffcf8a" />
-        <CameraRig seatAngle={myAngle} onLook={onLook} lookEnabled={!held} holding={held} />
+        <CameraRig seatAngle={myAngle} onLook={onLook} lookEnabled={!held} holding={held} focus={focus} />
       </Canvas>
     </div>
   );

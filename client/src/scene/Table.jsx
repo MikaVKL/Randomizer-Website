@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { TABLE_RADIUS, TABLE_BACK, TABLE_TOP } from '../layout.js';
-import { makeFeltTexture } from '../textures.js';
+import { getFeltFiberTexture, makeFeltTexture } from '../textures.js';
 
 // Blackjack-Form: Halbkreis zu den Spielern (+z), gerade Kante beim Dealer (-z).
 function tableOutline(target, radius, back) {
@@ -32,7 +32,17 @@ export default function Table() {
       bevelSegments: 4,
       curveSegments: 64,
     });
-    const top = new THREE.MeshStandardMaterial({ map: makeFeltTexture(), roughness: 1 });
+    // Filz: matter Grund plus samtiger Glanz (sheen) an flachen Blickwinkeln, feine Fasern als Relief
+    const fibers = getFeltFiberTexture();
+    const top = new THREE.MeshPhysicalMaterial({
+      map: makeFeltTexture(),
+      roughness: 1,
+      bumpMap: fibers,
+      bumpScale: 1.6,
+      sheen: 1,
+      sheenRoughness: 0.75,
+      sheenColor: new THREE.Color('#5fbf8c'),
+    });
     const side = new THREE.MeshStandardMaterial({ color: '#0c2a1e', roughness: 1 });
     return { feltGeometry: felt, rimGeometry: rim, feltMaterials: [top, side] };
   }, []);

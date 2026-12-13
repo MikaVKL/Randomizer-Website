@@ -26,6 +26,30 @@ const SPRING_K = 90;
 const SPRING_DAMP = 12;
 const MAX_TILT = 0.4;
 
+// Kartendicke: sichtbare Kante zwischen Vorder- und Rückseite
+const THICKNESS = 0.006;
+const CORNER = CARD_W * 0.05;
+let edgeGeometry = null;
+function getEdgeGeometry() {
+  if (edgeGeometry) return edgeGeometry;
+  const w = CARD_W / 2 - 0.0004;
+  const h = CARD_H / 2 - 0.0004;
+  const r = CORNER;
+  const shape = new THREE.Shape();
+  shape.moveTo(-w + r, -h);
+  shape.lineTo(w - r, -h);
+  shape.quadraticCurveTo(w, -h, w, -h + r);
+  shape.lineTo(w, h - r);
+  shape.quadraticCurveTo(w, h, w - r, h);
+  shape.lineTo(-w + r, h);
+  shape.quadraticCurveTo(-w, h, -w, h - r);
+  shape.lineTo(-w, -h + r);
+  shape.quadraticCurveTo(-w, -h, -w + r, -h);
+  edgeGeometry = new THREE.ExtrudeGeometry(shape, { depth: THICKNESS, bevelEnabled: false, curveSegments: 6 });
+  edgeGeometry.translate(0, 0, -THICKNESS / 2);
+  return edgeGeometry;
+}
+
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 // Rückseite (lokal +y) zur Kamera drehen, lange Kante senkrecht.
@@ -135,7 +159,7 @@ export default function DealtCard({ ownerId, index, angle, card, mine, held, fli
 
     // Über den Tisch rutschen: flacher Bogen, leichter Dreh
     const e = easeOut(p);
-    const [sx, sy, sz] = polar(angle, CARD_SPOT_RADIUS, TABLE_TOP + 0.003 + index * 0.0004);
+    const [sx, sy, sz] = polar(angle, CARD_SPOT_RADIUS, TABLE_TOP + THICKNESS / 2 + 0.001 + index * 0.0004);
     tmp.pos.set(
       THREE.MathUtils.lerp(start[0], sx, e),
       THREE.MathUtils.lerp(start[1] - 0.03, sy, easeOut(Math.min(1, p * 2.5))) + Math.sin(Math.PI * p) * 0.04,
@@ -237,7 +261,7 @@ export default function DealtCard({ ownerId, index, angle, card, mine, held, fli
     <>
       <group ref={group} visible={false} {...handlers}>
         {/* Rückseite zeigt nach oben (+y), Bildoberkante Richtung Tischmitte */}
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 0]} castShadow renderOrder={10}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, THICKNESS / 2 + 0.0004, 0]} castShadow renderOrder={10}>
           <planeGeometry args={[CARD_W, CARD_H]} />
           <meshStandardMaterial
             ref={backMaterial}
@@ -263,7 +287,11 @@ export default function DealtCard({ ownerId, index, angle, card, mine, held, fli
           />
         </mesh>
         {/* Vorderseite zeigt nach unten (-y), so gedreht, dass sie nach dem Umdrehen aufrecht steht */}
-        <mesh rotation={[Math.PI / 2, 0, Math.PI]} position={[0, -0.001, 0]} renderOrder={10}>
+        {/* Kante (Kartendicke) */}
+        <mesh geometry={getEdgeGeometry()} rotation={[-Math.PI / 2, 0, 0]} renderOrder={10}>
+          <meshStandardMaterial color="#c9cbf2" emissive="#6f73b8" emissiveIntensity={0.35} roughness={0.5} />
+        </mesh>
+        <mesh rotation={[Math.PI / 2, 0, Math.PI]} position={[0, -THICKNESS / 2 - 0.0004, 0]} renderOrder={10}>
           <planeGeometry args={[CARD_W, CARD_H]} />
           <meshBasicMaterial map={face} alphaTest={0.5} />
         </mesh>

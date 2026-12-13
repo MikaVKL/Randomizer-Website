@@ -7,6 +7,8 @@ import {
   LOOK_MAX_YAW,
   LOOK_MIN_PITCH,
   SEAT_RADIUS,
+  CARD_SPOT_RADIUS,
+  TABLE_TOP,
   polar,
 } from '../layout.js';
 import { socket } from '../socket.js';
@@ -17,6 +19,12 @@ const KEY_SPEED = 1.6; // rad/s mit Pfeiltasten / A, D, W, S
 const FOLLOW = 7; // wie schnell der Blick dem Ziel folgt (höher = direkter)
 const SEND_INTERVAL = 100; // ms zwischen zwei Blick-Updates an die anderen
 const SEND_THRESHOLD = 0.01; // rad; kleinere Änderungen werden nicht gesendet
+const MAX_ZOOM = 2.4; // Mausrad
+const HOLD_ZOOM = 1.9; // rechte Maustaste halten
+const FOCUS_ZOOM = 1.3; // kurzer Blick auf die eigene Karte nach dem Austeilen
+// Blick vom Platz auf den eigenen Kartenplatz (relativ zur Grundneigung)
+const FOCUS_PITCH =
+  -Math.atan2(EYE_HEIGHT - TABLE_TOP, SEAT_RADIUS - EYE_INSET - CARD_SPOT_RADIUS) - LOOK_BASE_PITCH;
 
 const ORBIT_LOOK = new THREE.Vector3(0, 1.0, -0.2);
 const tmp = {
@@ -36,14 +44,20 @@ const curve = (n) => Math.sign(n) * Math.abs(n) ** 1.25;
  * Ego-Perspektive am eigenen Platz.
  * Maus: Der Blick folgt der Cursor-Position (Bildschirmrand = maximal zur Seite), ohne Klicken.
  * Touch: Ziehen. Tastatur: A/D/W/S oder Pfeiltasten.
+ * Zoom: Mausrad oder rechte Maustaste halten (Handy: zwei Finger auseinander).
+ * focus = { start, end } (performance.now in ms): in diesem Fenster wird der Blick auf die
+ * eigene Karte gelenkt und leicht herangezoomt.
  * Die Blickrichtung wird gedrosselt an die Mitspieler gesendet.
  */
-export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holding = false }) {
+export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holding = false, focus = null }) {
   const { gl, size } = useThree();
   const target = useRef({ yaw: 0, pitch: 0 }); // wohin man schauen will
   const look = useRef({ yaw: 0, pitch: 0 }); // tatsächliche, weich nachgeführte Richtung
   const keys = useRef(new Set());
   const sent = useRef({ yaw: 99, pitch: 99, holding: false, at: 0 });
+  const zoom = useRef({ wheel: 1, rightHeld: false, current: 1 });
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
   const seated = seatAngle != null;
 
   // Neuer Platz: wieder geradeaus schauen.
@@ -77,23 +91,56 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
         notify();
         return;
       }
+      if (onPinchMove(e)) return;
       if (!drag || drag.id !== e.pointerId) return;
-      // Touch: "Welt greifen", die Szene folgt dem Finger.
-      const perPixel = THREE.MathUtils.degToRad(70) / el.clientHeight;
+      // Touch: "Welt greifen", die Szene folgt dem Finger (gezoomt entsprechend feiner).
+      const perPixel = THREE.MathUtils.degToRad(70) / el.clientHeight / zoom.current.current;
       t.yaw = clampYaw(t.yaw + (e.clientX - drag.x) * perPixel);
       t.pitch = clampPitch(t.pitch + (e.clientY - drag.y) * perPixel);
       drag.x = e.clientX;
       drag.y = e.clientY;
       notify();
     };
+    const touches = new Map();
+    let pinch = null;
     const onDown = (e) => {
-      if (e.pointerType !== 'mouse') drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      if (e.pointerType === 'mouse') {
+        if (e.button === 2) zoom.current.rightHeld = true;
+        return;
+      }
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        const [a, b] = [...touches.values()];
+        pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: zoom.current.wheel };
+        drag = null;
+      } else if (touches.size === 1) {
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      }
     };
     const onUp = (e) => {
+      if (e.pointerType === 'mouse' && e.button === 2) zoom.current.rightHeld = false;
+      touches.delete(e.pointerId);
+      if (touches.size < 2) pinch = null;
       if (drag?.id === e.pointerId) drag = null;
     };
+    const onPinchMove = (e) => {
+      if (!touches.has(e.pointerId)) return false;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!pinch) return false;
+      const [a, b] = [...touches.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      zoom.current.wheel = THREE.MathUtils.clamp((pinch.zoom * dist) / Math.max(pinch.dist, 1), 1, MAX_ZOOM);
+      return true;
+    };
+    const onWheel = (e) => {
+      e.preventDefault();
+      const z = zoom.current;
+      z.wheel = THREE.MathUtils.clamp(z.wheel * Math.exp(-e.deltaY * 0.0015), 1, MAX_ZOOM);
+    };
+    const onContextMenu = (e) => e.preventDefault();
     const onDouble = () => {
       target.current = { yaw: 0, pitch: 0 };
+      zoom.current.wheel = 1;
     };
     const isTyping = (e) => e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
     const onKeyDown = (e) => {
@@ -113,6 +160,8 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     el.addEventListener('dblclick', onDouble);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
@@ -122,6 +171,9 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       el.removeEventListener('dblclick', onDouble);
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('contextmenu', onContextMenu);
+      zoom.current.rightHeld = false;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
@@ -130,10 +182,26 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
   }, [gl, seated, onLook, lookEnabled]);
 
   useFrame(({ camera, clock }, delta) => {
+    const now = performance.now();
+    const f = focusRef.current;
+    const focusing = seated && !holding && f != null && now >= f.start && now < f.end;
+
+    // Zoom: Karte in der Hand = kein Zoom, sonst Mausrad / rechte Taste / Fokus
+    const z = zoom.current;
+    let zoomTarget = 1;
+    if (seated && !holding) {
+      zoomTarget = Math.max(z.wheel, z.rightHeld ? HOLD_ZOOM : 1, focusing ? FOCUS_ZOOM : 1);
+    }
+    z.current = THREE.MathUtils.damp(z.current, zoomTarget, focusing ? 2.5 : 8, delta);
+
     const portrait = size.width < size.height;
-    const fov = seated ? (portrait ? 85 : 68) : portrait ? 70 : 55;
+    const baseFov = seated ? (portrait ? 85 : 68) : portrait ? 70 : 55;
+    // Zoom über den Sichtwinkel (Tangens, damit sich der Faktor wie eine Vergrößerung anfühlt)
+    const fov = THREE.MathUtils.radToDeg(
+      2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(baseFov) / 2) / z.current),
+    );
     if (Math.abs(camera.fov - fov) > 0.01) {
-      camera.fov = THREE.MathUtils.damp(camera.fov, fov, 4, delta);
+      camera.fov = THREE.MathUtils.damp(camera.fov, fov, seated ? 12 : 4, delta);
       camera.updateProjectionMatrix();
     }
 
@@ -146,8 +214,12 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       t.pitch = clampPitch(t.pitch + tilt * KEY_SPEED * delta);
 
       const l = look.current;
-      l.yaw = THREE.MathUtils.damp(l.yaw, t.yaw, FOLLOW, delta);
-      l.pitch = THREE.MathUtils.damp(l.pitch, t.pitch, FOLLOW, delta);
+      // Nach dem Austeilen kurz zur eigenen Karte schauen, danach übernimmt wieder die Maus.
+      const goalYaw = focusing ? 0 : t.yaw;
+      const goalPitch = focusing ? FOCUS_PITCH : t.pitch;
+      const follow = focusing ? 3.5 : FOLLOW;
+      l.yaw = THREE.MathUtils.damp(l.yaw, goalYaw, follow, delta);
+      l.pitch = THREE.MathUtils.damp(l.pitch, goalPitch, follow, delta);
 
       const breathe = Math.sin(clock.elapsedTime * 1.1) * 0.006;
       tmp.pos.set(...polar(seatAngle, SEAT_RADIUS - EYE_INSET, EYE_HEIGHT + breathe));
@@ -156,7 +228,6 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       tmp.quat.setFromEuler(tmp.euler);
 
       // Blickrichtung gedrosselt an die anderen senden (nur bei Änderung)
-      const now = performance.now();
       const s = sent.current;
       const changed =
         Math.abs(s.yaw - l.yaw) > SEND_THRESHOLD || Math.abs(s.pitch - l.pitch) > SEND_THRESHOLD || s.holding !== holding;

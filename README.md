@@ -1,7 +1,7 @@
 # Impostor Table
 
 Ein 3D-Randomizer für Impostor-Runden mit Freunden: Alle setzen sich an einen Blackjack-Tisch,
-ein Roboter-Dealer teilt Karten aus, und jeder sieht nur seine eigene Rolle.
+ein Spielzeugfigur-Dealer teilt Karten aus, und jeder sieht nur seine eigene Rolle.
 Erstes Kartenset: **Nuclear Nightmare**.
 
 ## Voraussetzungen
@@ -45,6 +45,7 @@ Das baut die Seite, startet den Server und öffnet einen Cloudflare-Tunnel. In d
 |---|---|---|
 | Umschauen | Maus bewegen (Blick folgt dem Cursor) / Handy: ziehen | A/D, W/S oder Pfeiltasten |
 | Wieder geradeaus schauen | Maus in die Mitte / Handy: Doppeltipp | – |
+| Zoomen | Mausrad oder rechte Maustaste halten / Handy: zwei Finger auseinander | – |
 | Eigene Karte aufnehmen / ablegen | Klick auf die Karte | Leertaste |
 | Karte umdrehen (wenn aufgenommen) | Seitlich ziehen, über die Hälfte schnappt sie um | F |
 
@@ -101,7 +102,7 @@ Startet Server (Port 3000) und Vite (Port 5173) mit Live-Reload: http://localhos
 - `server/index.js`: Räume, Rollenvergabe, Socket.IO
 - `server/decks.js`: Kartensets laden, speichern, anlegen, löschen
 - `client/src/ui/DeckEditor.jsx`: Karten-Editor für den Host
-- `client/src/scene/`: 3D-Szene (Tisch, Dealer, Plätze, Karten)
+- `client/src/scene/`: 3D-Szene (Casino-Raum, Tisch, Dealer, Plätze, Karten)
 - `client/src/ui/`: Startseite und Bedienoberfläche
 - `client/src/textures.js`: Kartenvorderseite und Filz
 - `client/public/card-back.png`: Kartenrückseite (einfach durch eine andere Grafik ersetzen, Seitenverhältnis ca. 2:3)

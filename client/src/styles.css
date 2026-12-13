@@ -1,9 +1,9 @@
 :root {
-  --gold: #d8b46a;
-  --text: #efe6d2;
-  --muted: #a89a82;
-  --panel: rgba(14, 11, 10, 0.78);
-  --border: rgba(216, 180, 106, 0.28);
+  --gold: #9fd4ff;
+  --text: #e6eefb;
+  --muted: #8fa0bd;
+  --panel: rgba(9, 12, 22, 0.8);
+  --border: rgba(159, 212, 255, 0.28);
   --red: #a3201a;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
@@ -57,8 +57,8 @@ button {
 button:hover:not(:disabled) { filter: brightness(1.2); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
-button.primary { background: linear-gradient(#b8862f, #8c6320); border-color: #e2bd73; color: #1a1006; font-weight: 700; }
-button.secondary { background: rgba(216, 180, 106, 0.14); }
+button.primary { background: linear-gradient(#8fcbff, #5b8fd6); border-color: #c4e4ff; color: #07101f; font-weight: 700; }
+button.secondary { background: rgba(159, 212, 255, 0.14); }
 button.small { padding: 5px 10px; font-size: 0.85rem; }
 button.ghost { background: var(--panel); }
 button.wide { width: 100%; }

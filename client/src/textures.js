@@ -202,7 +202,7 @@ export function makeFeltTexture() {
   ctx.fillRect(0, 0, W, H);
   const image = ctx.getImageData(0, 0, W, H);
   for (let i = 0; i < image.data.length; i += 4) {
-    const n = (Math.random() - 0.5) * 18;
+    const n = (Math.random() - 0.5) * 30;
     image.data[i] += n;
     image.data[i + 1] += n;
     image.data[i + 2] += n;
@@ -255,4 +255,44 @@ export function makeFeltTexture() {
   texture.repeat.set(1 / (2 * R), 1 / (R + TABLE_BACK));
   texture.offset.set(0.5, R / (R + TABLE_BACK));
   return texture;
+}
+
+/**
+ * Kachelbare Faserstruktur für den Filz (als Bump- und Glanzvariation).
+ * UVs der Tischplatte sind in Metern, daher wiederholt sich die Kachel per repeat.
+ */
+let fiberTexture = null;
+export function getFeltFiberTexture() {
+  if (fiberTexture) return fiberTexture;
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, S, S);
+  // kurze, kreuz und quer liegende Fasern (an den Rändern gespiegelt, damit es kachelt)
+  for (let i = 0; i < 2600; i += 1) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    const a = Math.random() * Math.PI * 2;
+    const len = 2 + Math.random() * 6;
+    const v = Math.random() < 0.5 ? 255 : 0;
+    ctx.strokeStyle = `rgba(${v},${v},${v},${0.12 + Math.random() * 0.18})`;
+    ctx.lineWidth = 0.6 + Math.random() * 0.8;
+    for (const dx of [-S, 0, S]) {
+      for (const dy of [-S, 0, S]) {
+        ctx.beginPath();
+        ctx.moveTo(x + dx, y + dy);
+        ctx.lineTo(x + dx + Math.cos(a) * len, y + dy + Math.sin(a) * len);
+        ctx.stroke();
+      }
+    }
+  }
+  fiberTexture = new THREE.CanvasTexture(canvas);
+  fiberTexture.wrapS = THREE.RepeatWrapping;
+  fiberTexture.wrapT = THREE.RepeatWrapping;
+  fiberTexture.repeat.set(7, 7);
+  fiberTexture.anisotropy = 8;
+  return fiberTexture;
 }
