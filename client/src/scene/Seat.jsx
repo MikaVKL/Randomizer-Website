@@ -157,7 +157,6 @@ const MONOCLE_EYE = new THREE.Vector3(-0.058, 0.035, 0.178);
 const MONOCLE_GRIP = new THREE.Vector3(-0.085, -0.03, 0.2);
 // Kettchen: am Revers befestigt (Körper-Koordinaten)
 const CHAIN_ANCHOR = new THREE.Vector3(-0.085, 1.12, 0.16);
-const MONO_IN = 0.95; // Sekunden: einsetzen, Hand wieder runter
 const MONO_OUT = 1.6; // Sekunden: rausfallen, baumeln, wegstecken
 const bounceOut = (k) => {
   if (k < 1 / 2.75) return 7.5625 * k * k;
@@ -569,10 +568,10 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     const monoT = (now - p.monoSince) / 1000;
     const monoIn = p.monoOn ? monoT : Infinity;
     const monoOut = !p.monoOn ? monoT : Infinity;
-    // Hand am Auge: hin (0-0.35 s), kurz halten, wieder runter (0.45-0.85 s)
-    const monoReach = p.monoOn
-      ? THREE.MathUtils.smoothstep(monoIn, 0, 0.35) * (1 - THREE.MathUtils.smoothstep(monoIn, 0.45, 0.85))
-      : 0;
+    // Hand holt das Monokel an der Brust (0-0.3 s), führt es zum Auge (0.3-0.65 s), geht wieder runter (0.75-1.15 s)
+    const ss = THREE.MathUtils.smoothstep;
+    const monoGrab = p.monoOn ? ss(monoIn, 0, 0.3) * (1 - ss(monoIn, 0.3, 0.65)) : 0;
+    const monoReach = p.monoOn ? ss(monoIn, 0.3, 0.65) * (1 - ss(monoIn, 0.75, 1.15)) : 0;
 
     head.current.updateMatrix();
     body.current.updateMatrix();
@@ -600,7 +599,11 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         tmp.hand.lerp(tmp.a, toGlass);
         tmp.hand.lerp(tmp.b, toMouth);
       }
-      if (side === -1 && monoReach > 0.001) {
+      if (side === -1 && (monoGrab > 0.001 || monoReach > 0.001)) {
+        // zuerst zum Monokel, das an der Brust am Kettchen hängt …
+        tmp.b.copy(CHAIN_ANCHOR).applyMatrix4(body.current.matrix).add(tmp.c.set(0.02, -0.2, 0.06));
+        tmp.hand.lerp(tmp.b, monoGrab);
+        // … dann damit hoch zum Auge
         tmp.b.copy(MONOCLE_GRIP).applyMatrix4(head.current.matrix);
         tmp.hand.lerp(tmp.b, monoReach);
       }
@@ -629,17 +632,24 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     // Monokel: kommt mit der Hand hoch, bleibt danach allein im Auge (das Auge wirkt dahinter vergrößert).
     if (monocle.current) {
       const m = monocle.current;
-      const inEye = p.monoOn && monoIn >= 0.4;
-      const carried = p.monoOn && monoIn < 0.4;
+      const inEye = p.monoOn && monoIn >= 0.65;
+      const carried = p.monoOn && monoIn >= 0.22 && monoIn < 0.65;
+      const waiting = p.monoOn && monoIn < 0.22; // hängt noch an der Brust, die Hand kommt
       const falling = monoOut < MONO_OUT;
       m.visible = p.monoOn || falling;
       tmp.anchor.copy(CHAIN_ANCHOR).applyMatrix4(body.current.matrix);
-      if (carried) {
-        // in der Hand: Position = Hand + (Auge - Griff) im Kopf-Koordinatensystem
-        tmp.offset.subVectors(MONOCLE_EYE, MONOCLE_GRIP).applyQuaternion(head.current.quaternion);
-        m.position.copy(rightArm.current.hand.position).add(tmp.offset);
+      if (waiting) {
+        m.position.copy(tmp.anchor).add(tmp.c.set(0, -0.13, 0.03));
+        m.rotation.set(0.3, 0, 0);
+        m.scale.setScalar(ss(monoIn, 0, 0.12));
+      } else if (carried) {
+        // zwischen den Fingerspitzen, kurz vor dem Auge sanft an seinen Platz
+        const hand = rightArm.current.hand;
+        tmp.a.set(0, 0.12, 0.02).applyQuaternion(hand.quaternion).add(hand.position);
+        tmp.b.copy(MONOCLE_EYE).applyMatrix4(head.current.matrix);
+        m.position.lerpVectors(tmp.a, tmp.b, ss(monoIn, 0.45, 0.65));
         m.quaternion.copy(head.current.quaternion);
-        m.scale.setScalar(THREE.MathUtils.smoothstep(monoIn, 0, 0.2));
+        m.scale.setScalar(1);
       } else if (inEye) {
         m.position.copy(MONOCLE_EYE).applyMatrix4(head.current.matrix);
         m.quaternion.copy(head.current.quaternion);
@@ -655,7 +665,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         m.scale.setScalar(1 - THREE.MathUtils.smoothstep(monoOut, MONO_OUT - 0.35, MONO_OUT));
       }
       // Kettchen vom Revers zum Monokel, leicht durchhängend
-      const chainOn = m.visible && !carried;
+      const chainOn = m.visible;
       chainA.current.visible = chainOn;
       chainB.current.visible = chainOn;
       if (chainOn) {
@@ -669,7 +679,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     }
     if (monoEye.current) {
       // Lupen-Effekt: das Auge hinter dem Glas wirkt größer
-      const big = p.monoOn ? THREE.MathUtils.smoothstep(monoIn, 0.35, 0.55) : 0;
+      const big = p.monoOn ? ss(monoIn, 0.55, 0.75) : 0;
       monoEye.current.scale.setScalar(1 + 0.45 * big);
     }
   });
