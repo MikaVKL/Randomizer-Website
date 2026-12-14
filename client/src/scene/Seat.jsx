@@ -6,7 +6,7 @@ import { CARD_W, LOOK_BASE_PITCH, SEAT_RADIUS, TABLE_TOP, hueFromString, polar }
 import { looks } from '../looks.js';
 import { SkinBody, SkinHead, makeSkinMats } from './skins.jsx';
 import HellPit from './HellPit.jsx';
-import { KICK_SECONDS, fx, fxTime, gripAmount, holeOpen, shake, sinkDepth, untilFromMs } from '../fx.js';
+import { KICK_SECONDS, drunkStrength, fx, fxTime, gripAmount, holeOpen, shake, sinkDepth, untilFromMs } from '../fx.js';
 import { Smoke } from './Wheel.jsx';
 import { socket } from '../socket.js';
 import { sfx } from '../sound.js';
@@ -16,7 +16,9 @@ export const SIZE_SCALE = { small: 0.62, normal: 1, big: 1.55 };
 const SHOT_POS = (i) => new THREE.Vector3(-0.3 - i * 0.11, TABLE_TOP, 1.05);
 const MOUTH = new THREE.Vector3(0, -0.07, 0.2); // Kopf-Koordinaten
 const CHAR_COLOR = new THREE.Color('#1a1311');
-const DRINK_SECONDS = 1.9;
+// Trinkanimation (etwas gemächlicher; der Server lässt erst danach den nächsten Shot zu)
+const DRINK_SECONDS = 2.5;
+const DRINK_PACE = 1.9 / DRINK_SECONDS;
 
 /** Blitz von der Decke auf den Kopf (sichtbar für eine halbe Sekunde ab `start`). */
 function Bolt({ start, top = 4.1, bottom }) {
@@ -437,9 +439,12 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     p.scale = THREE.MathUtils.damp(p.scale ?? 1, SIZE_SCALE[player.size] ?? 1, 5, delta);
     const sc = p.scale;
     // Beschwipst: schwanken
-    const drunk = Math.min(1, Math.max(0, (drunkUntil - now) / 3000));
-    // Rote Wangen: je mehr Shots (= mehr Restzeit), desto röter; blassen am Ende aus
-    cheekMat.opacity = drunk * Math.min(0.75, 0.35 + Math.max(0, drunkUntil - now) / 60000);
+    const drunkFade = Math.min(1, Math.max(0, (drunkUntil - now) / 3000));
+    const level = Math.max(1, player.drunkLevel ?? 0);
+    // Schwanken wird mit jedem Shot stärker (bis Stufe 5)
+    const drunk = drunkFade * drunkStrength(level);
+    // Rote Wangen: je mehr Shots, desto röter; blassen am Ende aus
+    cheekMat.opacity = drunkFade * Math.min(0.85, 0.3 + level * 0.11);
     if (sink.current) {
       sink.current.position.y = -depth;
       sink.current.visible = depth < 3.5;
@@ -448,8 +453,9 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       sink.current.rotation.z =
         (kickT == null ? 0 : Math.sin(kickT * 23) * 0.06 * Math.min(1, depth * 6)) + Math.sin(now / 650) * 0.07 * drunk;
     }
-    const drinkT = (now - drinkAt) / 1000;
-    const drinking = drinkT >= 0 && drinkT < DRINK_SECONDS;
+    const drinkRaw = (now - drinkAt) / 1000;
+    const drinking = drinkRaw >= 0 && drinkRaw < DRINK_SECONDS;
+    const drinkT = drinkRaw * DRINK_PACE; // Ablauf wie vorher, nur langsamer
     if (kickT != null && kickT < KICK_SECONDS + 0.5) {
       const [wx, , wz] = polar(angle, SEAT_RADIUS);
       // Glut-Licht des Lochs (in Richtung Tisch versetzt, wie das Loch selbst)
@@ -496,7 +502,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         tmp.a.y += 0.05 / sc;
         tmp.b.copy(MOUTH).applyMatrix4(head.current.matrix);
         const toGlass = THREE.MathUtils.smoothstep(drinkT, 0, 0.4) * (1 - THREE.MathUtils.smoothstep(drinkT, 0.4, 0.8));
-        const toMouth = THREE.MathUtils.smoothstep(drinkT, 0.4, 0.8) * (1 - THREE.MathUtils.smoothstep(drinkT, 1.35, DRINK_SECONDS));
+        const toMouth = THREE.MathUtils.smoothstep(drinkT, 0.4, 0.8) * (1 - THREE.MathUtils.smoothstep(drinkT, 1.35, 1.9));
         tmp.hand.lerp(tmp.a, toGlass);
         tmp.hand.lerp(tmp.b, toMouth);
       }

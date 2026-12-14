@@ -65,10 +65,10 @@ der Server, alle sehen dieselbe Drehung und am Ende das Gewinnerfeld. Die Liste 
 | --- | --- |
 | `/kick p3` oder `/kick Name` | Person in die Hölle ziehen lassen (darf sofort wieder beitreten) |
 | `/smite p2` | Blitz trifft die Person, sie ist 30 Sekunden verkohlt |
-| `/shrink p2`, `/grow p2`, `/normal p2` | Person schrumpft, wächst oder wird wieder normal (die Sicht dieser Person ändert sich mit) |
+| `/shrink p2`, `/grow p2`, `/normal p2` | Person schrumpft, wächst oder wird wieder normal (die Sicht dieser Person ändert sich mit). Derselbe Befehl noch mal macht auch wieder normal |
 | `/swap p2 p4` | Zwei Personen tauschen die Plätze |
 | `/spotlight p3` | Raum dunkel, Scheinwerfer auf die Person. Aus mit `/spotlight off`, demselben Befehl noch mal oder dem Button „Licht an“ |
-| `/drink p2 p3 p5` | Stellt jeder genannten Person einen Shot hin (max. 3). Trinken ist freiwillig: Shot anklicken oder „Trinken“. Danach schwankt die Sicht 20 Sekunden mit leichter Übelkeit, und die anderen sehen rote Wangen (mehr Shots = länger und etwas stärker) |
+| `/drink p2 p3 p5` | Stellt jeder genannten Person einen Shot hin (max. 3). Trinken ist freiwillig: Shot anklicken oder „Trinken“. Danach schwankt die Sicht 20 Sekunden mit leichter Übelkeit, und die anderen sehen rote Wangen. Jeder weitere Shot im Rausch macht es stärker (bis Stufe 5) und verlängert um 20 Sekunden. Zwischen zwei Shots muss man erst austrinken |
 | `/players` | Nummern anzeigen |
 | `/deal` | Karten (neu) austeilen |
 | `/cards`, `/wheel` | Modus wechseln |

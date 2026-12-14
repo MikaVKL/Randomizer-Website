@@ -80,3 +80,8 @@ socket.on('fx', ({ type, ids }) => {
 export function untilFromMs(ms) {
   return ms > 0 ? performance.now() + ms : 0;
 }
+
+/** Rausch-Stufe (1 bis 5) in eine Stärke umrechnen: Stufe 1 = leicht, jede weitere etwas stärker. */
+export function drunkStrength(level) {
+  return level > 0 ? 1 + (Math.min(level, 5) - 1) * 0.4 : 0;
+}

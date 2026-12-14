@@ -218,6 +218,7 @@ export default function Scene({
           fallStart={fallStart}
           sizeScale={me?.size === 'small' ? 0.62 : me?.size === 'big' ? 1.55 : 1}
           drunkUntil={drunkUntil}
+          drunkLevel={me?.drunkLevel ?? 0}
         />
       </Canvas>
     </div>

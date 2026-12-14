@@ -12,7 +12,7 @@ import {
   polar,
 } from '../layout.js';
 import { socket } from '../socket.js';
-import { fx, sinkDepth } from '../fx.js';
+import { fx, sinkDepth, drunkStrength } from '../fx.js';
 
 const EYE_HEIGHT = 1.52;
 const EYE_INSET = 0.12; // etwas Richtung Tisch, damit man nicht im eigenen Hocker sitzt
@@ -50,7 +50,7 @@ const curve = (n) => Math.sign(n) * Math.abs(n) ** 1.25;
  * eigene Karte gelenkt und leicht herangezoomt.
  * Die Blickrichtung wird gedrosselt an die Mitspieler gesendet.
  */
-export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holding = false, focus = null, fallStart = null, sizeScale = 1, drunkUntil = 0 }) {
+export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holding = false, focus = null, fallStart = null, sizeScale = 1, drunkUntil = 0, drunkLevel = 0 }) {
   const eyeScale = useRef(1);
   const { gl, size } = useThree();
   const target = useRef({ yaw: 0, pitch: 0 }); // wohin man schauen will
@@ -212,7 +212,8 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
     );
     // Beschwipst: leichte "Übelkeit", das Bild atmet und verzieht sich sanft (mehr Shots = etwas stärker)
     const drunkLeft = seated ? Math.max(0, drunkUntil - now) : 0;
-    const nausea = Math.min(1, drunkLeft / 3000) * Math.min(1, 0.55 + drunkLeft / 45000);
+    // Stärke wächst mit jedem Shot (bis Stufe 5), blendet in den letzten 3 Sekunden aus
+    const nausea = Math.min(1, drunkLeft / 3000) * drunkStrength(Math.max(1, drunkLevel));
     if (Math.abs(camera.fov - fov) > 0.01 || nausea > 0 || warped.current) {
       if (Math.abs(camera.fov - fov) > 0.01) camera.fov = THREE.MathUtils.damp(camera.fov, fov, seated ? 12 : 4, delta);
       camera.updateProjectionMatrix();
@@ -252,7 +253,7 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       eyeScale.current = THREE.MathUtils.damp(eyeScale.current, sizeScale, 5, delta);
       tmp.pos.set(...polar(seatAngle, SEAT_RADIUS - EYE_INSET, EYE_HEIGHT * eyeScale.current + breathe - fall));
       // Beschwipst: alles schwankt
-      const drunk = Math.min(1, Math.max(0, (drunkUntil - now) / 3000));
+      const drunk = Math.min(1, Math.max(0, (drunkUntil - now) / 3000)) * drunkStrength(Math.max(1, drunkLevel));
       const sway = clock.elapsedTime;
       const roll =
         (fallT == null ? 0 : Math.sin(fallT * 9) * 0.12 * Math.min(1, fall * 2)) + Math.sin(sway * 0.9) * 0.09 * drunk;

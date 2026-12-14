@@ -12,7 +12,9 @@ export function numberedPlayers(room) {
 const HELP = [
   '/kick p3        Person 3 in die Hölle schicken (auch: /kick Name)',
   '/smite p3       Blitz! 30 Sekunden verkohlt (auch mehrere: /smite p2 p3)',
-  '/shrink p3      Schrumpfen   ·  /grow p3  Riesig  ·  /normal p3  Normal',
+  '/shrink p3      Schrumpfen (noch mal = wieder normal)',
+  '/grow p3        Riesig (noch mal = wieder normal)',
+  '/normal p3      Wieder normale Größe (auch: /normal alle)',
   '/swap p2 p4     Zwei Personen tauschen die Plätze',
   '/spotlight p3   Licht aus, Spot an  ·  /spotlight off  wieder an',
   '/drink p2 p3    Shot hinstellen (auch: /drink alle); trinken per Klick',

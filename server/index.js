@@ -28,6 +28,8 @@ const WHEEL_SPIN_MS = 6500; // inklusive Schubs des Dealers
 // Spaß-Effekte des Hosts
 const SMITE_MS = 30_000;
 const DRUNK_MS = 20_000;
+const MAX_DRUNK_LEVEL = 5;
+const DRINK_COOLDOWN_MS = 2600;
 const MAX_SHOTS = 3;
 // Kick: so lange läuft die Höllen-Animation, bevor der Platz frei wird
 const KICK_ANIMATION_MS = Number(process.env.KICK_ANIMATION_MS) || 4000;
@@ -153,6 +155,7 @@ function publicState(room) {
       // Effekte: Restzeiten in ms (die Clients rechnen lokal weiter)
       charredMs: Math.max(0, (p.charredUntil ?? 0) - Date.now()),
       drunkMs: Math.max(0, (p.drunkUntil ?? 0) - Date.now()),
+      drunkLevel: (p.drunkUntil ?? 0) > Date.now() ? (p.drunkLevel ?? 1) : 0,
       size: p.size ?? 'normal',
       shots: p.shots ?? 0,
     })),
@@ -593,7 +596,8 @@ io.on('connection', (socket) => {
     const ctx = hostTargets(payload, ack);
     if (!ctx) return;
     const size = ['small', 'big', 'normal'].includes(payload?.size) ? payload.size : 'normal';
-    for (const t of ctx.targets) t.size = size;
+    // Derselbe Befehl noch mal (z. B. /shrink auf schon Geschrumpfte) macht wieder normal
+    for (const t of ctx.targets) t.size = t.size === size ? 'normal' : size;
     fxEvent(ctx.room, 'poof', ctx.targets.map((t) => t.id));
     broadcast(ctx.room);
     ctx.reply({ ok: true });
@@ -644,8 +648,14 @@ io.on('connection', (socket) => {
     const ctx = context();
     if (!ctx || !(ctx.player.shots > 0)) return;
     const { room, player } = ctx;
+    const now = Date.now();
+    // Erst austrinken, dann der nächste (so lange dauert die Trinkanimation)
+    if (now - (player.lastDrinkAt ?? 0) < DRINK_COOLDOWN_MS) return;
+    player.lastDrinkAt = now;
     player.shots -= 1;
-    player.drunkUntil = Math.max(player.drunkUntil ?? 0, Date.now()) + DRUNK_MS;
+    // Jeder Shot während des Rauschs macht es stärker (bis zur Grenze), nüchtern fängt es wieder bei 1 an
+    player.drunkLevel = (player.drunkUntil ?? 0) > now ? Math.min(MAX_DRUNK_LEVEL, (player.drunkLevel ?? 1) + 1) : 1;
+    player.drunkUntil = Math.max(player.drunkUntil ?? 0, now) + DRUNK_MS;
     fxEvent(room, 'drink', [player.id]);
     broadcast(room);
   });
