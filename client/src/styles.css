@@ -238,3 +238,16 @@ button.active { border-color: var(--gold); }
 .hell-message h2 { font-family: Georgia, serif; color: #ff6a3d; font-size: 2rem; margin: 0 0 8px; text-shadow: 0 0 24px rgba(255, 60, 0, 0.6); }
 .hell-message p { color: #e8b8a8; margin: 0 0 18px; }
 @keyframes hell-text { to { opacity: 1; } }
+
+/* Ton */
+.top-right { display: flex; gap: 8px; align-items: flex-start; }
+.volume { position: relative; }
+.volume-panel {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: flex; gap: 8px; align-items: center;
+  padding: 8px 10px; white-space: nowrap;
+}
+.volume-panel input { width: 120px; padding: 0; accent-color: var(--gold); }
+
+/* Shot / Spotlight-Hinweis */
+.shot-offer { margin-bottom: 8px; font-size: 0.92rem; }
+.shot-offer button { margin-left: 4px; }

@@ -64,12 +64,28 @@ der Server, alle sehen dieselbe Drehung und am Ende das Gewinnerfeld. Die Liste 
 | Befehl | Wirkung |
 | --- | --- |
 | `/kick p3` oder `/kick Name` | Person in die Hölle ziehen lassen (darf sofort wieder beitreten) |
+| `/smite p2` | Blitz trifft die Person, sie ist 30 Sekunden verkohlt |
+| `/shrink p2`, `/grow p2`, `/normal p2` | Person schrumpft, wächst oder wird wieder normal (die Sicht dieser Person ändert sich mit) |
+| `/swap p2 p4` | Zwei Personen tauschen die Plätze |
+| `/spotlight p3` | Raum dunkel, Scheinwerfer auf die Person. Aus mit `/spotlight off`, demselben Befehl noch mal oder dem Button „Licht an“ |
+| `/drink p2 p3 p5` | Stellt jeder genannten Person einen Shot hin (max. 3). Trinken ist freiwillig: Shot anklicken oder „Trinken“. Danach schwankt die Sicht 20 Sekunden |
 | `/players` | Nummern anzeigen |
 | `/deal` | Karten (neu) austeilen |
 | `/cards`, `/wheel` | Modus wechseln |
 | `/spin` | Glücksrad drehen |
 | `/impostors 2` oder `/impostors 1-3` | Anzahl der Impostoren |
 | `/help` | alle Befehle |
+
+Bei `/smite`, `/shrink`, `/grow`, `/normal` und `/drink` gehen mehrere Ziele gleichzeitig (`p2 p3`) oder `alle`.
+
+### Atmosphäre
+
+- **Sounds**: Karten, Glücksrad, Blitz, Höllenloch, Shots und Spielautomaten, dazu leises Raumrauschen.
+  Lautstärke über 🔊 oben rechts (Rechtsklick schaltet stumm). Die Einstellung wird gespeichert.
+- **Spielautomaten** an den Seitenwänden: anklicken zieht den Hebel. Nur für dich, ohne Einsatz.
+  Solange die Maus über einem Automaten ist, bleibt der Blick stehen.
+- **Barbesucher**: ein Mann im Anzug sitzt an der Bar, nippt am Whisky und dreht sich ab und zu zum Tisch um.
+- **Dealer**: wenn länger nichts passiert, schaut er auf seine Armbanduhr.
 
 ### Geheimnis
 

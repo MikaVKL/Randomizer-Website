@@ -1,11 +1,19 @@
+import { socket } from './socket.js';
+import { sfx } from './sound.js';
 // Gemeinsame, sich schnell ändernde Effekt-Werte für die 3D-Szene (bewusst außerhalb von React).
 
 /** Kamerawackeln: bis zu diesem Zeitpunkt (performance.now) mit dieser Stärke. */
 export const fx = {
+  // Maus über einem anklickbaren Objekt (z. B. Spielautomat): Blick hält an
+  lookHold: 0,
   shakeUntil: 0,
   shakeAmp: 0,
   // Glut aus einem Höllenloch (eine feste Lichtquelle, die nur verschoben wird)
   hell: { x: 0, z: 0, strength: 0 },
+  // Blitz-Aufhellung bis zu diesem Zeitpunkt
+  flashUntil: 0,
+  // Raumlicht 0..1 (Spotlight dimmt es)
+  light: 1,
 };
 
 export function shake(amp, ms) {
@@ -41,4 +49,34 @@ export function sinkDepth(t) {
 /** Hände krallen sich an der Tischkante fest (1) oder greifen nach oben ins Leere (0). */
 export function gripAmount(t) {
   return smooth(0.55, 0.8, t) * (1 - smooth(1.45, 1.7, t));
+}
+
+// ---------------------------------------------------------------------------
+// Einmalige Effekte vom Server (Blitz, Rauch, Trinken): Zeitpunkt pro Spieler
+// ---------------------------------------------------------------------------
+
+const fxTimes = new Map(); // `${type}:${id}` -> performance.now()
+
+/** Wann lief dieser Effekt für diese Person zuletzt (oder -Infinity)? */
+export function fxTime(type, id) {
+  return fxTimes.get(`${type}:${id}`) ?? -Infinity;
+}
+
+socket.on('fx', ({ type, ids }) => {
+  const now = performance.now();
+  for (const id of ids ?? []) fxTimes.set(`${type}:${id}`, now);
+  if (type === 'smite') {
+    fx.flashUntil = now + 450;
+    shake(0.03, 700);
+    sfx.thunder();
+  } else if (type === 'poof') {
+    sfx.poof();
+  } else if (type === 'drink') {
+    setTimeout(() => sfx.gulp(), 450);
+  }
+});
+
+/** Restzeit (ms) aus dem Raumzustand in einen lokalen Endzeitpunkt umrechnen. */
+export function untilFromMs(ms) {
+  return ms > 0 ? performance.now() + ms : 0;
 }

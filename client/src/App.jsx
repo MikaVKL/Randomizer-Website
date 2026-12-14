@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { socket, emitWithAck } from './socket.js';
 import { getPlayerId, setPlayerId, getSavedRoom, setSavedRoom, getSavedName, setSavedName } from './identity.js';
-import { cardLandTime } from './layout.js';
+import { DEAL_INTERVAL, DEAL_LEAD_IN, cardLandTime } from './layout.js';
+import { sfx } from './sound.js';
 import { syncLooks } from './looks.js';
 import Scene from './scene/Scene.jsx';
 import Landing from './ui/Landing.jsx';
@@ -117,13 +118,35 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [dealStart, myIndex, room?.round]);
 
+  // Geräusch für jede Karte, die über den Tisch rutscht (nur bei live gesehenem Austeilen)
+  const dealCount = room?.phase === 'dealt' ? room.dealOrder.length : 0;
+  useEffect(() => {
+    if (!Number.isFinite(dealStart) || dealCount === 0) return undefined;
+    const timers = Array.from({ length: dealCount }, (_, i) => {
+      const wait = dealStart + (DEAL_LEAD_IN + i * DEAL_INTERVAL) * 1000 - performance.now();
+      return wait > -50 ? setTimeout(() => sfx.card(), Math.max(0, wait)) : null;
+    });
+    return () => timers.forEach((t) => t && clearTimeout(t));
+  }, [dealStart, dealCount]);
+
   const canPeek = cardReady && !!myCard;
   const togglePeek = useCallback(() => {
     if (canPeek) setPeeking((p) => !p);
   }, [canPeek]);
   const holding = peeking && canPeek;
+  const firstHold = useRef(true);
+  useEffect(() => {
+    if (firstHold.current) {
+      firstHold.current = false;
+      return;
+    }
+    sfx.flip();
+  }, [holding]);
   const requestFlip = useCallback(() => {
-    if (holding) setFlipRequest((n) => n + 1);
+    if (holding) {
+      setFlipRequest((n) => n + 1);
+      sfx.flip();
+    }
   }, [holding]);
   const onFlipped = useCallback(() => setFlippedOnce(true), []);
 

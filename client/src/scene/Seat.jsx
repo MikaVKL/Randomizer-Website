@@ -6,7 +6,77 @@ import { CARD_W, LOOK_BASE_PITCH, SEAT_RADIUS, TABLE_TOP, hueFromString, polar }
 import { looks } from '../looks.js';
 import { SkinBody, SkinHead, makeSkinMats } from './skins.jsx';
 import HellPit from './HellPit.jsx';
-import { KICK_SECONDS, fx, gripAmount, holeOpen, shake, sinkDepth } from '../fx.js';
+import { KICK_SECONDS, fx, fxTime, gripAmount, holeOpen, shake, sinkDepth, untilFromMs } from '../fx.js';
+import { Smoke } from './Wheel.jsx';
+import { socket } from '../socket.js';
+import { sfx } from '../sound.js';
+
+export const SIZE_SCALE = { small: 0.62, normal: 1, big: 1.55 };
+// Shot-Gläser liegen rechts neben dem Kartenplatz (Sitz-Koordinaten, nicht skaliert)
+const SHOT_POS = (i) => new THREE.Vector3(-0.3 - i * 0.11, TABLE_TOP, 1.05);
+const MOUTH = new THREE.Vector3(0, -0.07, 0.2); // Kopf-Koordinaten
+const CHAR_COLOR = new THREE.Color('#1a1311');
+const DRINK_SECONDS = 1.9;
+
+/** Blitz von der Decke auf den Kopf (sichtbar für eine halbe Sekunde ab `start`). */
+function Bolt({ start, top = 4.1, bottom }) {
+  const group = useRef();
+  const segments = 9;
+  const pts = useMemo(() => Array.from({ length: segments + 1 }, () => new THREE.Vector3()), []);
+  const last = useRef(-1);
+  useFrame(() => {
+    const t = (performance.now() - start) / 1000;
+    const g = group.current;
+    g.visible = t >= 0 && t < 0.5 && Math.sin(t * 60) > -0.3; // flackern
+    if (!g.visible) return;
+    const flicker = Math.floor(t * 20);
+    if (flicker !== last.current) {
+      last.current = flicker;
+      pts.forEach((pt, i) => {
+        const k = i / segments;
+        const jitter = i === 0 || i === segments ? 0 : 0.18;
+        pt.set((Math.random() - 0.5) * jitter, top + (bottom - top) * k, (Math.random() - 0.5) * jitter);
+      });
+      g.children.forEach((mesh, i) => placeSegment(mesh, pts[i], pts[i + 1]));
+    }
+  });
+  return (
+    <group ref={group} visible={false}>
+      {Array.from({ length: segments }, (_, i) => (
+        <mesh key={i}>
+          <cylinderGeometry args={[0.018, 0.018, 1, 5]} />
+          <meshBasicMaterial color="#dfeaff" toneMapped={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** Kleiner Shot auf dem Tisch (oder in der Hand). */
+function ShotGlass({ onClick, ...props }) {
+  return (
+    <group {...props} onClick={onClick}>
+      <mesh position={[0, 0.03, 0]}>
+        <cylinderGeometry args={[0.022, 0.018, 0.06, 14, 1, true]} />
+        <meshStandardMaterial color="#e8f4ff" transparent opacity={0.35} roughness={0.05} side={THREE.DoubleSide} depthWrite={false} />
+      </mesh>
+      <mesh position={[0, 0.022, 0]}>
+        <cylinderGeometry args={[0.019, 0.017, 0.04, 14]} />
+        <meshStandardMaterial color="#c8741c" emissive="#6a3008" emissiveIntensity={0.4} roughness={0.2} />
+      </mesh>
+      <mesh position={[0, 0.002, 0]}>
+        <cylinderGeometry args={[0.02, 0.02, 0.006, 14]} />
+        <meshStandardMaterial color="#e8f4ff" transparent opacity={0.6} roughness={0.05} />
+      </mesh>
+      {onClick && (
+        // größere, unsichtbare Klickfläche
+        <mesh position={[0, 0.04, 0]} visible={false}>
+          <boxGeometry args={[0.12, 0.12, 0.12]} />
+        </mesh>
+      )}
+    </group>
+  );
+}
 
 /*
  * Spielerfigur im Anzug am eigenen Platz. Lokales Koordinatensystem: +z zeigt zum Tisch.
@@ -67,7 +137,7 @@ function placeSegment(mesh, from, to) {
 }
 
 /** Zwei-Glied-Arm: Ellbogen so legen, dass beide Längen passen; er zeigt nach außen unten. */
-function solveArm(arm, shoulder, hand, side) {
+export function solveArm(arm, shoulder, hand, side) {
   tmp.dir.subVectors(hand, shoulder);
   let d = tmp.dir.length();
   const reach = UPPER_ARM + FOREARM - 0.001;
@@ -93,7 +163,7 @@ function solveArm(arm, shoulder, hand, side) {
   arm.hand.quaternion.setFromUnitVectors(Y_AXIS, tmp.dir);
 }
 
-function Arm({ armRef, mats, side }) {
+export function Arm({ armRef, mats, side }) {
   const upper = useRef();
   const fore = useRef();
   const elbow = useRef();
@@ -227,8 +297,45 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
   const kickStart = useRef(null);
   if (player.kicked && kickStart.current == null) kickStart.current = performance.now();
   useEffect(() => {
-    if (player.kicked) shake(isMe ? 0.035 : 0.02, 1400);
+    if (!player.kicked) return;
+    shake(isMe ? 0.035 : 0.02, 1400);
+    sfx.hell();
   }, [player.kicked, isMe]);
+
+  // Effekte des Hosts
+  const smiteAt = fxTime('smite', player.id);
+  const poofAt = fxTime('poof', player.id);
+  const drinkAt = fxTime('drink', player.id);
+  const charredUntil = useMemo(() => untilFromMs(player.charredMs ?? 0), [player.charredMs]);
+  const drunkUntil = useMemo(() => untilFromMs(player.drunkMs ?? 0), [player.drunkMs]);
+  const [charred, setCharred] = useState(false);
+  useEffect(() => {
+    const left = charredUntil - performance.now();
+    // erst verkohlen, wenn der Blitz eingeschlagen hat
+    const delay = Math.max(0, smiteAt + 150 - performance.now());
+    if (left <= 0) {
+      setCharred(false);
+      return undefined;
+    }
+    const on = setTimeout(() => setCharred(true), delay);
+    const off = setTimeout(() => setCharred(false), left);
+    return () => {
+      clearTimeout(on);
+      clearTimeout(off);
+    };
+  }, [charredUntil, smiteAt]);
+  const [smokeTick, setSmokeTick] = useState(0);
+  useEffect(() => {
+    if (!charred) return undefined;
+    setSmokeTick((n) => n + 1);
+    const timer = setInterval(() => setSmokeTick((n) => n + 1), 1600);
+    return () => clearInterval(timer);
+  }, [charred]);
+  const handGlass = useRef();
+  const drink = (e) => {
+    e.stopPropagation();
+    socket.emit('player:drink');
+  };
 
   const look = useMemo(() => {
     const h = hashString(player.name, 7);
@@ -284,6 +391,15 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       material.needsUpdate = true;
     }
   }, [mats, present]);
+  // Verkohlt nach einem Blitz: alles fast schwarz
+  useEffect(() => {
+    for (const [key, material] of Object.entries(mats)) {
+      if (key === 'glass' || key.startsWith('chair') || !material.color) continue;
+      material.userData.base ??= material.color.clone();
+      material.color.copy(material.userData.base);
+      if (charred) material.color.lerp(CHAR_COLOR, 0.85);
+    }
+  }, [mats, charred]);
   useEffect(() => () => Object.values(mats).forEach((material) => material.dispose()), [mats]);
 
   useFrame((_, rawDelta) => {
@@ -295,12 +411,21 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     const kickT = kickStart.current == null ? null : (now - kickStart.current) / 1000;
     const depth = kickT == null ? 0 : sinkDepth(kickT);
     const grip = kickT == null ? 0 : gripAmount(kickT);
+    // Größe (geschrumpft / riesig), weich überblendet
+    p.scale = THREE.MathUtils.damp(p.scale ?? 1, SIZE_SCALE[player.size] ?? 1, 5, delta);
+    const sc = p.scale;
+    // Beschwipst: schwanken
+    const drunk = Math.min(1, Math.max(0, (drunkUntil - now) / 3000));
     if (sink.current) {
       sink.current.position.y = -depth;
       sink.current.visible = depth < 3.5;
+      sink.current.scale.setScalar(sc);
       // zappeln, solange er sich noch festhält
-      sink.current.rotation.z = kickT == null ? 0 : Math.sin(kickT * 23) * 0.06 * Math.min(1, depth * 6);
+      sink.current.rotation.z =
+        (kickT == null ? 0 : Math.sin(kickT * 23) * 0.06 * Math.min(1, depth * 6)) + Math.sin(now / 650) * 0.07 * drunk;
     }
+    const drinkT = (now - drinkAt) / 1000;
+    const drinking = drinkT >= 0 && drinkT < DRINK_SECONDS;
     if (kickT != null && kickT < KICK_SECONDS + 0.5) {
       const [wx, , wz] = polar(angle, SEAT_RADIUS);
       // Glut-Licht des Lochs (in Richtung Tisch versetzt, wie das Loch selbst)
@@ -317,6 +442,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       head.current.rotation.x = THREE.MathUtils.damp(head.current.rotation.x, -pitch * 0.8, 8, delta);
       body.current.rotation.y = THREE.MathUtils.damp(body.current.rotation.y, yaw * 0.3, 6, delta);
     }
+    head.current.rotation.z = Math.sin(now / 480) * 0.16 * drunk;
 
     // Eigener Zustand kommt direkt aus der App, der der anderen über die Blick-Updates.
     const holding = isMe ? selfHolding : state?.holding === true;
@@ -338,19 +464,42 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       // Ab und zu kurz mit den Fingern tippen, damit die Hände nicht festgeklebt wirken
       const tap = Math.max(0, Math.sin(now / 260 + side * 1.7 + angle * 3) - 0.7) * 0.02;
       tmp.hand.y += tap * (1 - p.hold);
+      // Ziele oben sind in Sitz-Koordinaten; die Figur ist skaliert
+      tmp.hand.divideScalar(sc);
+      if (side === -1 && drinking) {
+        // Glas greifen, zum Mund führen, kippen, zurück
+        tmp.a.copy(SHOT_POS(0)).divideScalar(sc);
+        tmp.a.y += 0.05 / sc;
+        tmp.b.copy(MOUTH).applyMatrix4(head.current.matrix);
+        const toGlass = THREE.MathUtils.smoothstep(drinkT, 0, 0.4) * (1 - THREE.MathUtils.smoothstep(drinkT, 0.4, 0.8));
+        const toMouth = THREE.MathUtils.smoothstep(drinkT, 0.4, 0.8) * (1 - THREE.MathUtils.smoothstep(drinkT, 1.35, DRINK_SECONDS));
+        tmp.hand.lerp(tmp.a, toGlass);
+        tmp.hand.lerp(tmp.b, toMouth);
+      }
       if (side === -1 && p.monocle > 0.001) {
         tmp.b.copy(MONOCLE_GRIP).applyMatrix4(head.current.matrix);
         tmp.hand.lerp(tmp.b, p.monocle);
       }
       if (kickT != null && kickT > 0.4) {
         // An der Tischkante festkrallen (bleibt in der Welt stehen, während der Körper sinkt) …
-        tmp.a.set(REST_HAND.x * side * 1.3, REST_HAND.y + depth, REST_HAND.z + 0.04);
+        tmp.a.set(REST_HAND.x * side * 1.3, REST_HAND.y + depth, REST_HAND.z + 0.04).divideScalar(sc);
         // … danach nach oben ins Leere greifen
         tmp.b.set(side * 0.3, 1.95 + Math.sin(kickT * 17 + side) * 0.06, 0.25);
         tmp.b.lerp(tmp.a, grip);
         tmp.hand.lerp(tmp.b, Math.min(1, (kickT - 0.4) * 4));
       }
       solveArm(arm, tmp.shoulder, tmp.hand, side);
+    }
+
+    // Glas in der Hand beim Trinken
+    if (handGlass.current) {
+      handGlass.current.visible = drinking && drinkT > 0.35 && drinkT < 1.6;
+      if (handGlass.current.visible) {
+        handGlass.current.position.copy(rightArm.current.hand.position);
+        handGlass.current.position.y += 0.02;
+        // am Mund kippen
+        handGlass.current.rotation.x = 1.6 * THREE.MathUtils.smoothstep(drinkT, 0.75, 1.0) * (1 - THREE.MathUtils.smoothstep(drinkT, 1.25, 1.45));
+      }
     }
 
     // Monokel: entsteht in der Hand, wandert mit ihr nach oben und sitzt am Ende vor dem Auge.
@@ -371,7 +520,18 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
   return (
     <group position={[x, 0, z]} rotation={[0, angle + Math.PI, 0]}>
       {player.kicked && <HellPit start={kickStart.current} sparks={!isMe} />}
+      {/* Blitz und Rauchwolke (Größe ändern, Plätze tauschen) */}
+      {Number.isFinite(smiteAt) && <Bolt start={smiteAt} bottom={HEAD_Y * (SIZE_SCALE[player.size] ?? 1) + 0.15} />}
+      <Smoke trigger={poofAt} y={0.9} size={1.3} />
+      {/* Shots auf dem Tisch: wer einen hat, kann ihn anklicken und trinken */}
+      {Array.from({ length: player.kicked ? 0 : player.shots ?? 0 }, (_, i) => (
+        <ShotGlass key={i} position={SHOT_POS(i).toArray()} onClick={isMe ? drink : undefined} />
+      ))}
       <group ref={sink}>
+      <group ref={handGlass} visible={false}>
+        <ShotGlass position={[0, -0.03, 0]} />
+      </group>
+      {charred && <Smoke trigger={smokeTick} y={HEAD_Y + 0.25} size={0.35} />}
       {/* Stuhl mit Lehne */}
       <mesh position={[0, 0.6, -0.02]} material={mats.chairCushion} castShadow>
         <cylinderGeometry args={[0.24, 0.24, 0.08, 24]} />
@@ -499,6 +659,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
               />
               <meshStandardMaterial
                 map={faceTexture}
+                color={charred ? '#2e2220' : '#ffffff'}
                 transparent
                 alphaTest={0.02}
                 roughness={0.7}

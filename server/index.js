@@ -25,6 +25,10 @@ const FACE_DATA_URL = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/;
 const MAX_WHEEL_ENTRIES = 24;
 const MAX_WHEEL_ENTRY_LENGTH = 32;
 const WHEEL_SPIN_MS = 6500; // inklusive Schubs des Dealers
+// Spaß-Effekte des Hosts
+const SMITE_MS = 30_000;
+const DRUNK_MS = 20_000;
+const MAX_SHOTS = 3;
 // Kick: so lange läuft die Höllen-Animation, bevor der Platz frei wird
 const KICK_ANIMATION_MS = Number(process.env.KICK_ANIMATION_MS) || 4000;
 
@@ -129,6 +133,7 @@ function publicState(room) {
     round: room.round,
     phase: room.phase,
     settings: room.settings,
+    spotlight: room.spotlight ?? null,
     wheel: {
       entries: room.wheel.entries,
       // Alter der Drehung, damit später Dazukommende sofort den richtigen Stand sehen
@@ -145,6 +150,11 @@ function publicState(room) {
       look: p.look ?? null,
       skin: p.skin ?? null,
       face: p.face?.version ?? null, // nur eine Versionsnummer; das Bild selbst kommt per HTTP
+      // Effekte: Restzeiten in ms (die Clients rechnen lokal weiter)
+      charredMs: Math.max(0, (p.charredUntil ?? 0) - Date.now()),
+      drunkMs: Math.max(0, (p.drunkUntil ?? 0) - Date.now()),
+      size: p.size ?? 'normal',
+      shots: p.shots ?? 0,
     })),
     decks: [...getDecks().values()].map((d) => ({ id: d.id, name: d.name })),
   };
@@ -176,6 +186,7 @@ function removePlayer(room, player) {
   clearTimeout(player.disconnectTimer);
   clearTimeout(player.kickTimer);
   room.players = room.players.filter((p) => p !== player);
+  if (room.spotlight === player.id) room.spotlight = null;
   if (room.players.length === 0) {
     rooms.delete(room.code);
     console.log(`[${room.code}] Raum geschlossen`);
@@ -545,6 +556,100 @@ io.on('connection', (socket) => {
     reply({ ok: true });
   });
 
+  // --- Spaß-Befehle (nur Host) ----------------------------------------------
+  // Gibt { room, player, targets, reply } zurück oder antwortet mit einem Fehler.
+  const hostTargets = (payload, ack, { min = 1 } = {}) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) {
+      reply({ error: 'Du bist an keinem Tisch.' });
+      return null;
+    }
+    if (ctx.room.hostId !== ctx.player.id) {
+      reply({ error: 'Nur der Host kann das.' });
+      return null;
+    }
+    const ids = Array.isArray(payload?.playerIds) ? payload.playerIds.slice(0, MAX_PLAYERS) : [];
+    const targets = [...new Set(ids)].map((id) => ctx.room.players.find((p) => p.id === id && !p.kicked));
+    if (targets.length < min || targets.some((t) => !t)) {
+      reply({ error: 'Diese Person sitzt nicht (mehr) am Tisch.' });
+      return null;
+    }
+    return { ...ctx, targets, reply };
+  };
+  // Einmalige Animationen (Blitz, Rauch, Trinken) gehen als Ereignis an alle.
+  const fxEvent = (room, type, ids) => io.to(room.code).emit('fx', { type, ids });
+
+  socket.on('fx:smite', (payload, ack) => {
+    const ctx = hostTargets(payload, ack);
+    if (!ctx) return;
+    for (const t of ctx.targets) t.charredUntil = Date.now() + SMITE_MS;
+    fxEvent(ctx.room, 'smite', ctx.targets.map((t) => t.id));
+    broadcast(ctx.room);
+    ctx.reply({ ok: true });
+  });
+
+  socket.on('fx:size', (payload, ack) => {
+    const ctx = hostTargets(payload, ack);
+    if (!ctx) return;
+    const size = ['small', 'big', 'normal'].includes(payload?.size) ? payload.size : 'normal';
+    for (const t of ctx.targets) t.size = size;
+    fxEvent(ctx.room, 'poof', ctx.targets.map((t) => t.id));
+    broadcast(ctx.room);
+    ctx.reply({ ok: true });
+  });
+
+  socket.on('fx:swap', (payload, ack) => {
+    const ctx = hostTargets(payload, ack, { min: 2 });
+    if (!ctx) return;
+    const [a, b] = ctx.targets;
+    if (!b || a === b) return ctx.reply({ error: 'Zwei verschiedene Personen angeben.' });
+    const list = ctx.room.players;
+    const i = list.indexOf(a);
+    const j = list.indexOf(b);
+    [list[i], list[j]] = [list[j], list[i]];
+    fxEvent(ctx.room, 'poof', [a.id, b.id]);
+    broadcast(ctx.room);
+    ctx.reply({ ok: true });
+  });
+
+  socket.on('fx:spotlight', (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    if (Array.isArray(payload?.playerIds) && payload.playerIds.length === 0) {
+      const ctx = context();
+      if (!ctx || ctx.room.hostId !== ctx.player.id) return reply({ error: 'Nur der Host kann das.' });
+      ctx.room.spotlight = null;
+      broadcast(ctx.room);
+      return reply({ ok: true, off: true });
+    }
+    const ctx = hostTargets(payload, ack);
+    if (!ctx) return;
+    const id = ctx.targets[0].id;
+    // gleicher Befehl noch einmal = aus
+    ctx.room.spotlight = ctx.room.spotlight === id ? null : id;
+    broadcast(ctx.room);
+    ctx.reply({ ok: true, off: ctx.room.spotlight == null });
+  });
+
+  socket.on('fx:drink', (payload, ack) => {
+    const ctx = hostTargets(payload, ack);
+    if (!ctx) return;
+    for (const t of ctx.targets) t.shots = Math.min(MAX_SHOTS, (t.shots ?? 0) + 1);
+    broadcast(ctx.room);
+    ctx.reply({ ok: true });
+  });
+
+  // Den eigenen Shot trinken (freiwillig)
+  socket.on('player:drink', () => {
+    const ctx = context();
+    if (!ctx || !(ctx.player.shots > 0)) return;
+    const { room, player } = ctx;
+    player.shots -= 1;
+    player.drunkUntil = Math.max(player.drunkUntil ?? 0, Date.now()) + DRUNK_MS;
+    fxEvent(room, 'drink', [player.id]);
+    broadcast(room);
+  });
+
   // --- Kick: ab in die Hölle (nur Host) -------------------------------------
   socket.on('room:kick', (payload, ack) => {
     const reply = typeof ack === 'function' ? ack : () => {};
@@ -557,6 +662,7 @@ io.on('connection', (socket) => {
     if (target === player) return reply({ error: 'Du kannst dich nicht selbst rauswerfen.' });
 
     target.kicked = true;
+    if (room.spotlight === target.id) room.spotlight = null;
     target.card = null;
     clearTimeout(target.disconnectTimer);
     // Die gekickte Person bekommt nur noch die Nachricht, keine Raum-Updates mehr.

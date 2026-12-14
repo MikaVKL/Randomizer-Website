@@ -1,0 +1,222 @@
+// Geräusche, komplett im Browser erzeugt (Web Audio, keine Audiodateien).
+// Der Browser erlaubt Ton erst nach der ersten Benutzeraktion; bis dahin bleibt es still.
+
+const VOLUME_KEY = 'impostorTable.volume';
+let ctx = null;
+let master = null;
+let noiseBuffer = null;
+let volume = Number(localStorage.getItem(VOLUME_KEY) ?? 0.6);
+const listeners = new Set();
+
+function ensure() {
+  if (ctx) return ctx;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  ctx = new AC();
+  master = ctx.createGain();
+  master.gain.value = volume;
+  master.connect(ctx.destination);
+  noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const data = noiseBuffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  startAmbience();
+  return ctx;
+}
+
+// Erste Interaktion schaltet den Ton frei
+for (const type of ['pointerdown', 'keydown']) {
+  window.addEventListener(
+    type,
+    () => {
+      ensure();
+      if (ctx?.state === 'suspended') ctx.resume();
+    },
+    { capture: true },
+  );
+}
+
+export function getVolume() {
+  return volume;
+}
+export function setVolume(v) {
+  volume = Math.min(1, Math.max(0, v));
+  localStorage.setItem(VOLUME_KEY, String(volume));
+  if (master) master.gain.setTargetAtTime(volume, ctx.currentTime, 0.05);
+  listeners.forEach((fn) => fn(volume));
+}
+export function onVolume(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+const ready = () => ctx && ctx.state === 'running' && volume > 0;
+
+/** Hüllkurve: schnell an, exponentiell aus. */
+function env(gain, t, peak, attack, decay) {
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(peak, t + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+}
+
+function noise({ at = 0, dur = 0.3, peak = 0.5, attack = 0.005, type = 'bandpass', freq = 1000, q = 1, freqEnd, out = master }) {
+  const t = ctx.currentTime + at;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer;
+  src.loop = true;
+  const filter = ctx.createBiquadFilter();
+  filter.type = type;
+  filter.frequency.setValueAtTime(freq, t);
+  if (freqEnd) filter.frequency.exponentialRampToValueAtTime(freqEnd, t + dur);
+  filter.Q.value = q;
+  const gain = ctx.createGain();
+  env(gain, t, peak, attack, dur);
+  src.connect(filter).connect(gain).connect(out);
+  src.start(t, Math.random());
+  src.stop(t + attack + dur + 0.05);
+}
+
+function tone({ at = 0, dur = 0.2, peak = 0.3, attack = 0.005, type = 'sine', freq = 440, freqEnd, out = master }) {
+  const t = ctx.currentTime + at;
+  const osc = ctx.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  if (freqEnd) osc.frequency.exponentialRampToValueAtTime(freqEnd, t + dur);
+  const gain = ctx.createGain();
+  env(gain, t, peak, attack, dur);
+  osc.connect(gain).connect(out);
+  osc.start(t);
+  osc.stop(t + attack + dur + 0.05);
+}
+
+// --- Einzelne Geräusche -------------------------------------------------------
+export const sfx = {
+  /** Karte rutscht über den Filz */
+  card() {
+    if (!ready()) return;
+    noise({ dur: 0.16, peak: 0.25, type: 'bandpass', freq: 3200, freqEnd: 1800, q: 0.8 });
+  },
+  /** Karte aufnehmen / umdrehen */
+  flip() {
+    if (!ready()) return;
+    noise({ dur: 0.08, peak: 0.3, type: 'highpass', freq: 2500 });
+  },
+  /** Zeiger am Glücksrad schlägt an einen Stift */
+  tick() {
+    if (!ready()) return;
+    tone({ dur: 0.03, peak: 0.12, type: 'square', freq: 1900, freqEnd: 900 });
+    noise({ dur: 0.02, peak: 0.12, type: 'highpass', freq: 4000 });
+  },
+  /** Tusch für das Ergebnis */
+  fanfare() {
+    if (!ready()) return;
+    [523, 659, 784, 1047].forEach((f, i) => tone({ at: i * 0.09, dur: i === 3 ? 0.6 : 0.15, peak: 0.16, type: 'triangle', freq: f }));
+  },
+  /** Rauchwolke */
+  poof() {
+    if (!ready()) return;
+    noise({ dur: 0.45, peak: 0.45, type: 'lowpass', freq: 1800, freqEnd: 200, attack: 0.01 });
+  },
+  /** Boden reißt auf, Grollen, Schrei nach unten */
+  hell() {
+    if (!ready()) return;
+    noise({ dur: 0.25, peak: 0.6, type: 'highpass', freq: 1500 }); // Krachen
+    noise({ at: 0.05, dur: 2.6, peak: 0.7, attack: 0.3, type: 'lowpass', freq: 160, freqEnd: 60 }); // Grollen
+    tone({ at: 0.05, dur: 2.4, peak: 0.25, attack: 0.3, type: 'sawtooth', freq: 48, freqEnd: 34 });
+    // "Aaaah" nach unten
+    const t = ctx.currentTime + 0.7;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(520, t);
+    osc.frequency.exponentialRampToValueAtTime(140, t + 1.8);
+    const vibrato = ctx.createOscillator();
+    vibrato.frequency.value = 7;
+    const vibratoGain = ctx.createGain();
+    vibratoGain.gain.value = 18;
+    vibrato.connect(vibratoGain).connect(osc.frequency);
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.value = 900;
+    formant.Q.value = 3;
+    const gain = ctx.createGain();
+    env(gain, t, 0.35, 0.08, 1.8);
+    osc.connect(formant).connect(gain).connect(master);
+    osc.start(t);
+    vibrato.start(t);
+    osc.stop(t + 2);
+    vibrato.stop(t + 2);
+  },
+  /** Blitz und Donner */
+  thunder() {
+    if (!ready()) return;
+    noise({ dur: 0.12, peak: 0.9, type: 'highpass', freq: 2000 });
+    noise({ at: 0.02, dur: 0.3, peak: 0.6, type: 'bandpass', freq: 900, q: 0.5 });
+    noise({ at: 0.08, dur: 2.2, peak: 0.8, attack: 0.05, type: 'lowpass', freq: 400, freqEnd: 60 });
+  },
+  /** Schluck */
+  gulp() {
+    if (!ready()) return;
+    [0, 0.28].forEach((at) => tone({ at, dur: 0.12, peak: 0.35, freq: 220, freqEnd: 90 }));
+    tone({ at: 0.7, dur: 0.25, peak: 0.12, type: 'triangle', freq: 300, freqEnd: 600 }); // "ahh"
+  },
+  /** Glas abstellen */
+  clink() {
+    if (!ready()) return;
+    tone({ dur: 0.5, peak: 0.12, freq: 2600 });
+    tone({ dur: 0.4, peak: 0.08, freq: 3900 });
+  },
+  /** Slot: Hebel ziehen und Walzen anwerfen */
+  lever() {
+    if (!ready()) return;
+    noise({ dur: 0.25, peak: 0.3, type: 'bandpass', freq: 600, q: 2 });
+    tone({ at: 0.1, dur: 0.15, peak: 0.15, type: 'square', freq: 180, freqEnd: 90 });
+  },
+  reelStop() {
+    if (!ready()) return;
+    tone({ dur: 0.08, peak: 0.25, type: 'square', freq: 140, freqEnd: 70 });
+    noise({ dur: 0.05, peak: 0.2, type: 'highpass', freq: 3000 });
+  },
+  reelTick() {
+    if (!ready()) return;
+    tone({ dur: 0.02, peak: 0.05, type: 'square', freq: 1200 });
+  },
+  jackpot() {
+    if (!ready()) return;
+    const notes = [523, 659, 784, 1047, 784, 1047, 1319];
+    notes.forEach((f, i) => tone({ at: i * 0.1, dur: 0.18, peak: 0.18, type: 'square', freq: f }));
+    for (let i = 0; i < 18; i++) tone({ at: 0.4 + i * 0.07, dur: 0.15, peak: 0.08, freq: 2400 + Math.random() * 1600 });
+  },
+  lose() {
+    if (!ready()) return;
+    tone({ dur: 0.35, peak: 0.12, type: 'square', freq: 300, freqEnd: 150 });
+  },
+};
+
+// --- Leise Casino-Atmosphäre ---------------------------------------------------
+function startAmbience() {
+  // Raumrauschen
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer;
+  src.loop = true;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 500;
+  const gain = ctx.createGain();
+  gain.gain.value = 0.03;
+  src.connect(filter).connect(gain).connect(master);
+  src.start();
+  // ab und zu ferne Chips und ein Automat
+  const blip = () => {
+    if (ready()) {
+      const r = Math.random();
+      if (r < 0.6) {
+        for (let i = 0; i < 2 + Math.floor(Math.random() * 4); i++) {
+          tone({ at: i * 0.05, dur: 0.12, peak: 0.02, freq: 2800 + Math.random() * 1500 });
+        }
+      } else {
+        [880, 1109, 1319].forEach((f, i) => tone({ at: i * 0.12, dur: 0.12, peak: 0.012, type: 'square', freq: f }));
+      }
+    }
+    setTimeout(blip, 3000 + Math.random() * 7000);
+  };
+  setTimeout(blip, 3000);
+}

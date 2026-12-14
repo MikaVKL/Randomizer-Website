@@ -11,6 +11,11 @@ export function numberedPlayers(room) {
 
 const HELP = [
   '/kick p3        Person 3 in die Hölle schicken (auch: /kick Name)',
+  '/smite p3       Blitz! 30 Sekunden verkohlt (auch mehrere: /smite p2 p3)',
+  '/shrink p3      Schrumpfen   ·  /grow p3  Riesig  ·  /normal p3  Normal',
+  '/swap p2 p4     Zwei Personen tauschen die Plätze',
+  '/spotlight p3   Licht aus, Spot an  ·  /spotlight off  wieder an',
+  '/drink p2 p3    Shot hinstellen (auch: /drink alle); trinken per Klick',
   '/players        Nummern aller Personen anzeigen',
   '/deal           Karten (neu) austeilen',
   '/cards          Karten-Modus',
@@ -32,14 +37,39 @@ function findTarget(room, arg) {
   );
 }
 
-/** Kleiner Vorschlag unter der Eingabe, z. B. "p3 = Lea". */
+/** Mehrere Ziele: "p2 p3 Lea" oder "alle". Gibt { list } oder { error } zurück. */
+function findTargets(room, args) {
+  if (args.length === 1 && /^(alle|all)$/i.test(args[0])) return { list: numberedPlayers(room) };
+  const list = [];
+  for (const arg of args) {
+    const t = findTarget(room, arg);
+    if (!t) return { error: `"${arg}" sitzt nicht am Tisch. /players zeigt alle.` };
+    if (!list.includes(t)) list.push(t);
+  }
+  return list.length ? { list } : { error: 'Wen denn? Beispiel: p3' };
+}
+
+const ACTION_HINT = {
+  '/kick': 'ab in die Hölle',
+  '/smite': 'Blitz',
+  '/shrink': 'schrumpfen',
+  '/grow': 'wachsen',
+  '/normal': 'normale Größe',
+  '/swap': 'Plätze tauschen',
+  '/spotlight': 'Spotlight',
+  '/drink': 'Shot',
+};
+
+/** Kleiner Vorschlag unter der Eingabe, z. B. "p3 = Lea → ab in die Hölle". */
 function preview(room, input) {
-  const m = /^\/kick\s+(\S.*)$/i.exec(input.trim());
-  if (!m) return null;
-  const target = findTarget(room, m[1].trim());
-  if (!target) return 'Niemand gefunden';
-  if (target.player.id === room.hostId) return `p${target.n} = ${target.player.name} (das bist du)`;
-  return `p${target.n} = ${target.player.name}  →  ab in die Hölle`;
+  const [cmd, ...args] = input.trim().split(/\s+/);
+  const action = ACTION_HINT[(cmd ?? '').toLowerCase()];
+  if (!action || args.length === 0 || args[0] === '') return null;
+  if (cmd.toLowerCase() === '/spotlight' && /^(off|aus)$/i.test(args[0])) return 'Licht wieder an';
+  const { list, error } = findTargets(room, args);
+  if (error) return 'Niemand gefunden';
+  const names = list.map((t) => `p${t.n} = ${t.player.name}${t.player.id === room.hostId ? ' (du)' : ''}`).join(', ');
+  return `${names}  →  ${action}`;
 }
 
 export default function Console({ room, onClose }) {
@@ -88,6 +118,46 @@ export default function Console({ room, onClose }) {
         if (target.player.id === r.hostId) return print('Dich selbst kannst du nicht rauswerfen.', 'error');
         const res = await emitWithAck('room:kick', { playerId: target.player.id });
         return res?.error ? print(res.error, 'error') : print(`${target.player.name} fährt zur Hölle. 🔥`, 'ok');
+      }
+      case '/smite':
+      case '/shrink':
+      case '/grow':
+      case '/normal':
+      case '/drink':
+      case '/swap':
+      case '/spotlight': {
+        const c = cmd.toLowerCase();
+        const args = rest.filter(Boolean);
+        if (c === '/spotlight' && /^(off|aus)$/i.test(args[0] ?? '')) {
+          const res = await emitWithAck('fx:spotlight', { playerIds: [] });
+          return res?.error ? print(res.error, 'error') : print('Licht wieder an.', 'ok');
+        }
+        const { list, error } = findTargets(r, args);
+        if (error) return print(error, 'error');
+        const ids = list.map((t) => t.player.id);
+        const names = list.map((t) => t.player.name).join(', ');
+        let res;
+        if (c === '/swap') {
+          if (list.length !== 2) return print('Genau zwei Personen angeben, z. B. /swap p2 p4', 'error');
+          res = await emitWithAck('fx:swap', { playerIds: ids });
+          return res?.error ? print(res.error, 'error') : print(`${names} tauschen die Plätze.`, 'ok');
+        }
+        if (c === '/spotlight') {
+          res = await emitWithAck('fx:spotlight', { playerIds: ids.slice(0, 1) });
+          if (res?.error) return print(res.error, 'error');
+          return print(res.off ? 'Licht wieder an.' : `Spotlight auf ${list[0].player.name}. (/spotlight off zum Ausschalten)`, 'ok');
+        }
+        if (c === '/smite') {
+          res = await emitWithAck('fx:smite', { playerIds: ids });
+          return res?.error ? print(res.error, 'error') : print(`⚡ ${names} wurde vom Blitz getroffen.`, 'ok');
+        }
+        if (c === '/drink') {
+          res = await emitWithAck('fx:drink', { playerIds: ids });
+          return res?.error ? print(res.error, 'error') : print(`🥃 Shot für ${names}.`, 'ok');
+        }
+        const size = c === '/shrink' ? 'small' : c === '/grow' ? 'big' : 'normal';
+        res = await emitWithAck('fx:size', { playerIds: ids, size });
+        return res?.error ? print(res.error, 'error') : print(`${names}: ${ACTION_HINT[c]}.`, 'ok');
       }
       case '/deal': {
         const res = await emitWithAck('round:deal');

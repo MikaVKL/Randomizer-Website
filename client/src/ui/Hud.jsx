@@ -3,6 +3,50 @@ import { socket, emitWithAck } from '../socket.js';
 import DeckEditor from './DeckEditor.jsx';
 import { numberedPlayers } from './Console.jsx';
 import { spinElapsed } from '../wheelClock.js';
+import { getVolume, onVolume, setVolume } from '../sound.js';
+
+/** Lautsprecher-Knopf mit Regler. */
+function VolumeControl() {
+  const [volume, setV] = useState(getVolume);
+  const [open, setOpen] = useState(false);
+  const before = useRef(0.6);
+  useEffect(() => onVolume(setV), []);
+  const icon = volume === 0 ? '🔇' : volume < 0.4 ? '🔉' : '🔊';
+  return (
+    <div className="volume">
+      <button
+        className="small ghost"
+        title="Ton"
+        onClick={() => setOpen((o) => !o)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          if (volume > 0) {
+            before.current = volume;
+            setVolume(0);
+          } else setVolume(before.current || 0.6);
+        }}
+      >
+        {icon}
+      </button>
+      {open && (
+        <div className="panel volume-panel">
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value={volume}
+            aria-label="Lautstärke"
+            onChange={(e) => setVolume(Number(e.target.value))}
+          />
+          <button className="small" onClick={() => setVolume(volume > 0 ? 0 : 0.6)}>
+            {volume > 0 ? 'Stumm' : 'Ton an'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const WHEEL_KEY = 'impostorTable.wheelText';
 
@@ -84,6 +128,7 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
   const host = room.players.find((p) => p.id === room.hostId);
   const connectedCount = room.players.filter((p) => p.connected).length;
   const inRound = !wheelMode && room.phase === 'dealt' && room.dealOrder.includes(playerId);
+  const myShots = room.players.find((p) => p.id === playerId)?.shots ?? 0;
   const numberOf = new Map(numberedPlayers(room).map((e) => [e.player.id, e.n]));
   const { impostorMin, impostorMax, revealTeammates } = room.settings;
   // Mehr als Spieler - 1 geht nicht; der Server begrenzt beim Austeilen genauso.
@@ -150,9 +195,12 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
             {copied ? 'Kopiert!' : 'Einladungslink'}
           </button>
         </div>
-        <button className="small ghost" onClick={onLeave}>
-          Verlassen
-        </button>
+        <div className="top-right">
+          <VolumeControl />
+          <button className="small ghost" onClick={onLeave}>
+            Verlassen
+          </button>
+        </div>
       </div>
 
       <div className="panel players">
@@ -185,6 +233,23 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
             </div>
           )}
           {status && <div className="status">{status}</div>}
+          {myShots > 0 && (
+            <div className="shot-offer">
+              🥃 {myShots === 1 ? 'Ein Shot steht' : `${myShots} Shots stehen`} für dich bereit.{' '}
+              <button className="small" onClick={() => socket.emit('player:drink')}>
+                Trinken
+              </button>
+              <span className="muted"> (oder das Glas anklicken)</span>
+            </div>
+          )}
+          {isHost && room.spotlight && (
+            <div className="shot-offer">
+              💡 Spotlight auf {room.players.find((p) => p.id === room.spotlight)?.name ?? '?'}{' '}
+              <button className="small" onClick={() => socket.emit('fx:spotlight', { playerIds: [] })}>
+                Licht an
+              </button>
+            </div>
+          )}
           {isHost && wheelMode && !held && <WheelEditor entries={room.wheel.entries} disabled={spinning} />}
 
           {isHost && settingsOpen && !held && (

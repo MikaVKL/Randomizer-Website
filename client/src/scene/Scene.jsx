@@ -1,6 +1,7 @@
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { cardLandTime, seatAngles } from '../layout.js';
+import { SEAT_RADIUS, cardLandTime, polar, seatAngles } from '../layout.js';
 import Table from './Table.jsx';
 import Dealer from './Dealer.jsx';
 import Seat from './Seat.jsx';
@@ -8,9 +9,70 @@ import DealtCard from './DealtCard.jsx';
 import CameraRig from './CameraRig.jsx';
 import Room from './Room.jsx';
 import Wheel from './Wheel.jsx';
-import { useFrame } from '@react-three/fiber';
-import { useRef } from 'react';
-import { fx } from '../fx.js';
+import BarGuest from './BarGuest.jsx';
+import { fx, untilFromMs } from '../fx.js';
+
+/**
+ * Raumlicht: wird beim Spotlight fast ganz gedimmt, beim Blitz kurz grell.
+ * Alle Lichter existieren immer (nur die Stärke ändert sich), damit three.js nichts neu kompiliert.
+ */
+function Lighting({ spotAngle }) {
+  const ambient = useRef();
+  const hemi = useRef();
+  const red = useRef();
+  const spot = useRef();
+  const cone = useRef();
+  const target = useMemo(() => new THREE.Object3D(), []);
+  useFrame((_, delta) => {
+    const now = performance.now();
+    fx.light = THREE.MathUtils.damp(fx.light, spotAngle == null ? 1 : 0.08, 4, delta);
+    const flash = now < fx.flashUntil ? 1 : 0;
+    ambient.current.intensity = 0.85 * fx.light + flash * 3;
+    hemi.current.intensity = 0.55 * fx.light;
+    red.current.intensity = 0.8 * fx.light;
+    // Spot von der Decke auf eine Person
+    if (spotAngle != null) {
+      const [x, , z] = polar(spotAngle, SEAT_RADIUS);
+      spot.current.position.set(x * 0.92, 4.0, z * 0.92);
+      target.position.set(x, 1.0, z);
+      cone.current.position.set(x * 0.96, 2.0, z * 0.96);
+    }
+    spot.current.intensity = THREE.MathUtils.damp(spot.current.intensity, spotAngle == null ? 0 : 16, 5, delta);
+    // sichtbarer Lichtkegel
+    const coneOpacity = Math.min(0.09, spot.current.intensity / 160);
+    cone.current.material.opacity = coneOpacity;
+    cone.current.visible = coneOpacity > 0.002;
+  });
+  return (
+    <>
+      <ambientLight ref={ambient} intensity={0.85} color="#8a90b8" />
+      <hemisphereLight ref={hemi} args={['#9aa4ff', '#3a2416', 0.55]} />
+      <pointLight ref={red} position={[0, 2.4, -3]} color="#ff5533" intensity={0.8} decay={0} distance={8} />
+      <primitive object={target} />
+      <spotLight
+        ref={spot}
+        target={target}
+        angle={0.32}
+        penumbra={0.5}
+        decay={0}
+        intensity={0}
+        color="#fff4dc"
+      />
+      <mesh ref={cone} visible={false} renderOrder={4}>
+        <cylinderGeometry args={[0.08, 0.75, 4.0, 32, 1, true]} />
+        <meshBasicMaterial
+          color="#fff2d0"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          side={THREE.DoubleSide}
+          fog={false}
+        />
+      </mesh>
+    </>
+  );
+}
 
 // Rote Glut aus einem Höllenloch: immer vorhanden (sonst kompiliert three.js beim Kick alle Shader neu)
 function HellLight() {
@@ -25,6 +87,10 @@ function HellLight() {
 }
 
 function Lamp() {
+  const light = useRef();
+  useFrame(() => {
+    light.current.intensity = 3.3 * fx.light;
+  });
   return (
     <group position={[0, 3.1, 0]}>
       <mesh>
@@ -40,6 +106,7 @@ function Lamp() {
         <meshBasicMaterial color="#111" />
       </mesh>
       <spotLight
+        ref={light}
         position={[0, -0.1, 0]}
         angle={0.85}
         penumbra={0.6}
@@ -72,7 +139,11 @@ export default function Scene({
   const angles = seatAngles(players.length);
   const angleOf = new Map(players.map((p, i) => [p.id, angles[i]]));
   const myAngle = room ? angleOf.get(playerId) : undefined;
-
+  const me = players.find((p) => p.id === playerId);
+  const spotAngle = room?.spotlight ? angleOf.get(room.spotlight) ?? null : null;
+  const drunkUntil = useMemo(() => untilFromMs(me?.drunkMs ?? 0), [me?.drunkMs]);
+  // Für den Dealer: wann ist zuletzt etwas passiert? (sonst schaut er auf die Uhr)
+  const activityKey = `${room?.round}:${room?.settings.mode}:${room?.wheel.spin?.at}:${players.length}`;
   const dealt =
     room?.phase === 'dealt' && !wheelMode
       ? room.dealOrder.map((id, index) => ({ id, index, angle: angleOf.get(id) })).filter((d) => d.angle != null)
@@ -93,10 +164,9 @@ export default function Scene({
       <Canvas shadows gl={{ stencil: true }} dpr={[1, 2]} camera={{ fov: 55, near: 0.05, far: 60, position: [0, 3.4, 6] }}>
         <color attach="background" args={['#07060a']} />
         <fog attach="fog" args={['#07060a', 9, 22]} />
-        <ambientLight intensity={0.85} color="#8a90b8" />
-        <hemisphereLight args={['#9aa4ff', '#3a2416', 0.55]} />
-        <pointLight position={[0, 2.4, -3]} color="#ff5533" intensity={0.8} decay={0} distance={8} />
+        <Lighting spotAngle={spotAngle} />
         <Lamp />
+        <BarGuest />
         <HellLight />
 
         <Room onSecret={onSecret} />
@@ -107,6 +177,7 @@ export default function Scene({
           dealStart={dealStart}
           hue={room?.phase === 'dealt' ? room.hue ?? 0 : 0}
           spin={wheelMode ? room.wheel.spin : null}
+          activityKey={activityKey}
         />
         <Wheel active={!!wheelMode} entries={room?.wheel.entries ?? []} spin={wheelMode ? room.wheel.spin : null} />
 
@@ -145,6 +216,8 @@ export default function Scene({
           holding={held}
           focus={focus}
           fallStart={fallStart}
+          sizeScale={me?.size === 'small' ? 0.62 : me?.size === 'big' ? 1.55 : 1}
+          drunkUntil={drunkUntil}
         />
       </Canvas>
     </div>

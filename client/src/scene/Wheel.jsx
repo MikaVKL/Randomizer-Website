@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { TABLE_TOP } from '../layout.js';
 import { SPIN_PUSH, spinElapsed } from '../wheelClock.js';
+import { sfx } from '../sound.js';
 
 /*
  * Glücksrad vor dem Dealer. Erscheint (und verschwindet) mit einer Rauchwolke.
@@ -115,8 +116,8 @@ function getSmokeTexture() {
 const PUFFS = 18;
 const PUFF_SECONDS = 1.7;
 
-/** Rauchwolke: startet jedes Mal neu, wenn sich `trigger` ändert. */
-function Smoke({ trigger }) {
+/** Rauchwolke: startet jedes Mal neu, wenn sich `trigger` ändert (Zahl > 0 oder Zeitpunkt). */
+export function Smoke({ trigger, y = CENTER_Y, size = 1 }) {
   const group = useRef();
   const start = useRef(-Infinity);
   const puffs = useMemo(
@@ -150,7 +151,7 @@ function Smoke({ trigger }) {
   );
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
   useEffect(() => {
-    if (trigger > 0) start.current = performance.now();
+    if (trigger > 0 && Number.isFinite(trigger)) start.current = performance.now();
   }, [trigger]);
 
   useFrame(() => {
@@ -173,7 +174,7 @@ function Smoke({ trigger }) {
   });
 
   return (
-    <group ref={group} position={[0, CENTER_Y, 0]} visible={false}>
+    <group ref={group} position={[0, y, 0]} scale={size} visible={false}>
       {materials.map((m, i) => (
         <sprite key={i} material={m} renderOrder={5} />
       ))}
@@ -201,7 +202,9 @@ export default function Wheel({ active, entries, spin }) {
       return;
     }
     setPuff((n) => n + 1);
+    sfx.poof();
   }, [active]);
+  const lastPeg = useRef(null);
 
   const spinKey = spin ? `${spin.id}:${spin.at}` : null;
   const highlight = spin && doneKey === spinKey ? spin.index : null;
@@ -252,13 +255,20 @@ export default function Wheel({ active, entries, spin }) {
       const k = clamp01((elapsed - SPIN_PUSH) / (duration - SPIN_PUSH));
       const c = current.current;
       angle.current = c.from + (c.to - c.from) * easeOut(k);
-      if (k >= 1 && doneKey !== spinKey) setDoneKey(spinKey);
+      if (k >= 1 && doneKey !== spinKey) {
+        setDoneKey(spinKey);
+        if (elapsed - duration < 1) sfx.fanfare(); // nicht beim späten Dazukommen
+      }
 
       // Zeiger klappert über die Stifte
       const step = (Math.PI * 2) / n;
       const along = (angle.current / step) % 1;
       const frac = along < 0 ? along + 1 : along;
       const speed = k < 1 ? 1 - k : 0;
+      // Klacken bei jedem Stift
+      const peg = Math.floor(angle.current / step);
+      if (k > 0 && k < 1 && lastPeg.current !== null && peg !== lastPeg.current) sfx.tick();
+      lastPeg.current = peg;
       pointer.current.rotation.z = -Math.min(0.45, speed * 1.2) * (1 - frac) ** 2;
     } else {
       current.current = null;

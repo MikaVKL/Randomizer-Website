@@ -50,7 +50,8 @@ const curve = (n) => Math.sign(n) * Math.abs(n) ** 1.25;
  * eigene Karte gelenkt und leicht herangezoomt.
  * Die Blickrichtung wird gedrosselt an die Mitspieler gesendet.
  */
-export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holding = false, focus = null, fallStart = null }) {
+export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holding = false, focus = null, fallStart = null, sizeScale = 1, drunkUntil = 0 }) {
+  const eyeScale = useRef(1);
   const { gl, size } = useThree();
   const target = useRef({ yaw: 0, pitch: 0 }); // wohin man schauen will
   const look = useRef({ yaw: 0, pitch: 0 }); // tatsächliche, weich nachgeführte Richtung
@@ -84,6 +85,8 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       if (e.pointerType === 'mouse') {
         // Über Buttons und Panels bleibt der Blick stehen, damit man sie bedienen kann.
         if (e.target !== el) return;
+        // Über einem Spielautomaten bleibt der Blick stehen, damit man ihn anklicken kann.
+        if (fx.lookHold > 0) return;
         const rect = el.getBoundingClientRect();
         const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
@@ -232,10 +235,18 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
 
       const breathe = Math.sin(clock.elapsedTime * 1.1) * 0.006;
       const fall = fallT == null ? 0 : sinkDepth(fallT);
-      tmp.pos.set(...polar(seatAngle, SEAT_RADIUS - EYE_INSET, EYE_HEIGHT + breathe - fall));
-      const roll = fallT == null ? 0 : Math.sin(fallT * 9) * 0.12 * Math.min(1, fall * 2);
+      // Geschrumpft oder riesig: Augenhöhe wächst mit
+      eyeScale.current = THREE.MathUtils.damp(eyeScale.current, sizeScale, 5, delta);
+      tmp.pos.set(...polar(seatAngle, SEAT_RADIUS - EYE_INSET, EYE_HEIGHT * eyeScale.current + breathe - fall));
+      // Beschwipst: alles schwankt
+      const drunk = Math.min(1, Math.max(0, (drunkUntil - now) / 3000));
+      const sway = clock.elapsedTime;
+      const roll =
+        (fallT == null ? 0 : Math.sin(fallT * 9) * 0.12 * Math.min(1, fall * 2)) + Math.sin(sway * 0.9) * 0.09 * drunk;
+      const drunkYaw = Math.sin(sway * 0.63) * 0.07 * drunk;
+      const drunkPitch = Math.sin(sway * 1.1 + 1) * 0.04 * drunk;
       // Blick zur Tischmitte entspricht yaw = Sitzwinkel (Kamera schaut entlang -z).
-      tmp.euler.set(LOOK_BASE_PITCH + l.pitch, seatAngle + l.yaw, roll, 'YXZ');
+      tmp.euler.set(LOOK_BASE_PITCH + l.pitch + drunkPitch, seatAngle + l.yaw + drunkYaw, roll, 'YXZ');
       tmp.quat.setFromEuler(tmp.euler);
 
       // Blickrichtung gedrosselt an die anderen senden (nur bei Änderung)

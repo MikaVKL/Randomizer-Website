@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { HOLE_STENCIL } from './HellPit.jsx';
+import { fx } from '../fx.js';
+import SlotMachine from './SlotMachine.jsx';
 
 /*
  * Casino-Raum um den Tisch: Teppich, holzvertäfelte Wände mit Tapete, Wandleuchten,
@@ -9,6 +11,15 @@ import { HOLE_STENCIL } from './HellPit.jsx';
  * Bewusst sparsam: keine zusätzlichen Schatten, nur zwei schwache Punktlichter,
  * das Leuchten kommt aus selbstleuchtenden Materialien und Glow-Flächen.
  */
+
+/** Punktlicht, das mit dem Raumlicht gedimmt wird (Spotlight-Befehl). */
+function DimmedLight({ intensity, ...props }) {
+  const light = useRef();
+  useFrame(() => {
+    light.current.intensity = intensity * fx.light;
+  });
+  return <pointLight ref={light} intensity={intensity} {...props} />;
+}
 
 const HALF = 6.5; // Raum reicht von -HALF bis +HALF (x und z)
 const HEIGHT = 4.2;
@@ -391,35 +402,12 @@ function Bar({ onSecret }) {
         <boxGeometry args={[5.1, 0.05, 0.7]} />
         <meshStandardMaterial color="#8a6a32" metalness={0.7} roughness={0.3} />
       </mesh>
-      <pointLight position={[0, 2.3, 0.6]} color="#ffb070" intensity={2.2} distance={5} decay={2} />
+      <DimmedLight position={[0, 2.3, 0.6]} color="#ffb070" intensity={2.2} distance={5} decay={2} />
     </group>
   );
 }
 
 const SCREEN_COLORS = ['#ff4fa3', '#4fd8ff', '#ffcf4f', '#8f7bff', '#5dff9a', '#ff7a4f'];
-
-function SlotMachine({ position, rotationY, color }) {
-  return (
-    <group position={position} rotation={[0, rotationY, 0]}>
-      <mesh position={[0, 0.75, 0]}>
-        <boxGeometry args={[0.7, 1.5, 0.6]} />
-        <meshStandardMaterial color="#1a1420" roughness={0.4} metalness={0.4} />
-      </mesh>
-      <mesh position={[0, 1.15, 0.305]}>
-        <planeGeometry args={[0.5, 0.42]} />
-        <meshBasicMaterial color={color} toneMapped={false} />
-      </mesh>
-      <mesh position={[0, 1.62, 0]}>
-        <boxGeometry args={[0.72, 0.24, 0.62]} />
-        <meshBasicMaterial color={color} toneMapped={false} transparent opacity={0.85} />
-      </mesh>
-      <mesh position={[0, 0.72, 0.33]} rotation={[-0.5, 0, 0]}>
-        <boxGeometry args={[0.6, 0.04, 0.22]} />
-        <meshStandardMaterial color="#2c2533" roughness={0.5} />
-      </mesh>
-    </group>
-  );
-}
 
 function BackgroundTable({ position }) {
   return (
@@ -508,7 +496,7 @@ export default function Room({ onSecret }) {
       <BackgroundTable position={[3.6, 0, 4.9]} />
 
       {/* schwaches, warmes Raumlicht für die Wände (ohne Schatten) */}
-      <pointLight position={[0, 3.2, 4.5]} color="#ffb070" intensity={1.4} distance={9} decay={2} />
+      <DimmedLight position={[0, 3.2, 4.5]} color="#ffb070" intensity={1.4} distance={9} decay={2} />
     </group>
   );
 }

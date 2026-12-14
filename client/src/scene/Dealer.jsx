@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
@@ -113,7 +113,38 @@ function Deck({ deckRef, hue }) {
   );
 }
 
-export default function Dealer({ targets, dealStart, hue = 0, spin = null }) {
+/** Armbanduhr am linken Handgelenk. */
+function Watch() {
+  return (
+    <group position={[0, 0.095, 0]}>
+      <mesh>
+        <torusGeometry args={[0.025, 0.007, 8, 20]} />
+        <meshStandardMaterial color="#2a2a2a" roughness={0.5} />
+      </mesh>
+      <group rotation={[Math.PI / 2, 0, 0]}>
+        <mesh position={[0, 0.03, 0]}>
+          <cylinderGeometry args={[0.017, 0.017, 0.008, 18]} />
+          <meshStandardMaterial color="#c9a050" metalness={0.8} roughness={0.3} />
+        </mesh>
+        <mesh position={[0, 0.0345, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.013, 18]} />
+          <meshStandardMaterial color="#f4f0e4" roughness={0.4} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+// Wenn nichts passiert: nach IDLE_FIRST Sekunden auf die Uhr schauen, dann alle IDLE_REPEAT Sekunden wieder
+const IDLE_FIRST = 18;
+const IDLE_REPEAT = 22;
+const WATCH_SECONDS = 2.6;
+
+export default function Dealer({ targets, dealStart, hue = 0, spin = null, activityKey = '' }) {
+  const lastActivity = useRef(performance.now());
+  useEffect(() => {
+    lastActivity.current = performance.now();
+  }, [activityKey]);
   const head = useRef();
   const rightYaw = useRef();
   const rightPitch = useRef();
@@ -202,11 +233,21 @@ export default function Dealer({ targets, dealStart, hue = 0, spin = null }) {
     deck.current.rotation.x = -(pose.pitch + idle); // Deck bleibt waagerecht in der Hand
     deck.current.position.set(0, -0.03, 0.02);
 
-    leftYaw.current.rotation.y = -0.25;
-    leftPitch.current.rotation.x = -0.35 + Math.sin(time * 0.9) * 0.05;
+    // Ungeduldig auf die Uhr schauen, wenn lange nichts passiert
+    const idleFor = (performance.now() - lastActivity.current) / 1000;
+    let watch = 0;
+    if (!pose.dealing && !watching && idleFor > IDLE_FIRST) {
+      const phase = (idleFor - IDLE_FIRST) % IDLE_REPEAT;
+      if (phase < WATCH_SECONDS) {
+        watch = THREE.MathUtils.smoothstep(phase, 0, 0.5) * (1 - THREE.MathUtils.smoothstep(phase, WATCH_SECONDS - 0.5, WATCH_SECONDS));
+      }
+    }
+    leftYaw.current.rotation.y = lerp(-0.25, 0.6, watch);
+    leftPitch.current.rotation.x = lerp(-0.35 + Math.sin(time * 0.9) * 0.05, -1.8, watch);
 
     const headTarget = pose.dealing ? pose.yaw * 0.8 : watching ? Math.sin(time * 0.8) * 0.08 : Math.sin(time * 0.35) * 0.35;
-    head.current.rotation.y = THREE.MathUtils.damp(head.current.rotation.y, headTarget, 6, delta);
+    head.current.rotation.y = THREE.MathUtils.damp(head.current.rotation.y, lerp(headTarget, -0.25, watch), 6, delta);
+    head.current.rotation.x = THREE.MathUtils.damp(head.current.rotation.x, 0.3 * watch, 6, delta);
   });
 
   return (
@@ -278,7 +319,9 @@ export default function Dealer({ targets, dealStart, hue = 0, spin = null }) {
       <Arm yawRef={rightYaw} pitchRef={rightPitch} side={1}>
         <Deck deckRef={deck} hue={hue} />
       </Arm>
-      <Arm yawRef={leftYaw} pitchRef={leftPitch} side={-1} />
+      <Arm yawRef={leftYaw} pitchRef={leftPitch} side={-1}>
+        <Watch />
+      </Arm>
     </group>
   );
 }
