@@ -126,6 +126,16 @@ export const sfx = {
     // Gewinner-Glöckchen nach oben
     [1047, 1319, 1568, 2093, 2637].forEach((f, i) => bell(0.45 + i * 0.07, f, 0.09));
   },
+  /** Kleine Explosion (Glücksrad verschwindet) */
+  boom() {
+    if (!ready()) return;
+    noise({ dur: 0.08, peak: 0.8, type: 'highpass', freq: 1800 }); // Knall
+    tone({ dur: 0.5, peak: 0.6, attack: 0.003, type: 'sine', freq: 120, freqEnd: 38 }); // Wumms
+    noise({ at: 0.01, dur: 1.2, peak: 0.7, attack: 0.01, type: 'lowpass', freq: 900, freqEnd: 90 }); // Grollen
+    for (let i = 0; i < 10; i++) {
+      noise({ at: 0.1 + Math.random() * 0.7, dur: 0.03, peak: 0.12 + Math.random() * 0.1, type: 'highpass', freq: 3000 }); // Knistern
+    }
+  },
   /** Rauchwolke */
   poof() {
     if (!ready()) return;

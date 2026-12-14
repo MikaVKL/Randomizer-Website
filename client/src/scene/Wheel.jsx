@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { TABLE_TOP } from '../layout.js';
 import { SPIN_PUSH, spinElapsed } from '../wheelClock.js';
 import { sfx } from '../sound.js';
+import { shake } from '../fx.js';
 
 /*
  * Glücksrad vor dem Dealer. Erscheint (und verschwindet) mit einer Rauchwolke.
@@ -118,7 +119,7 @@ const PUFFS = 18;
 const PUFF_SECONDS = 1.7;
 
 /** Rauchwolke: startet jedes Mal neu, wenn sich `trigger` ändert (Zahl > 0 oder Zeitpunkt). */
-export function Smoke({ trigger, y = CENTER_Y, size = 1 }) {
+export function Smoke({ trigger, y = CENTER_Y, size = 1, dark = false }) {
   const group = useRef();
   const start = useRef(-Infinity);
   const puffs = useMemo(
@@ -142,13 +143,15 @@ export function Smoke({ trigger, y = CENTER_Y, size = 1 }) {
         (p) =>
           new THREE.SpriteMaterial({
             map: getSmokeTexture(),
-            color: new THREE.Color(p.shade, p.shade, p.shade * 1.04),
+            color: dark
+              ? new THREE.Color(p.shade * 0.3, p.shade * 0.27, p.shade * 0.25)
+              : new THREE.Color(p.shade, p.shade, p.shade * 1.04),
             transparent: true,
             depthWrite: false,
             opacity: 0,
           }),
       ),
-    [puffs],
+    [puffs, dark],
   );
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
   useEffect(() => {
@@ -183,6 +186,161 @@ export function Smoke({ trigger, y = CENTER_Y, size = 1 }) {
   );
 }
 
+
+// Glühender, runder Fleck für Feuerball und Funken
+let glowTexture = null;
+function getGlowTexture() {
+  if (glowTexture) return glowTexture;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.7)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  glowTexture = new THREE.CanvasTexture(canvas);
+  return glowTexture;
+}
+
+const FIRE = 14;
+const SPARKS = 36;
+const CHUNKS = 10;
+const BOOM_SECONDS = 2.2;
+const FIRE_HOT = new THREE.Color('#fff3c0');
+const FIRE_MID = new THREE.Color('#ff7a1a');
+const FIRE_END = new THREE.Color('#5a1206');
+
+/** Kleine Explosion: Blitz, Feuerball, Funken, fliegende Radstücke und danach dunkler Rauch. */
+function Explosion({ trigger }) {
+  const group = useRef();
+  const light = useRef();
+  const start = useRef(-Infinity);
+  const parts = useMemo(() => {
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const dir = (spread = 1) => {
+      const a = Math.random() * Math.PI * 2;
+      const up = rand(-0.3, 1);
+      return new THREE.Vector3(Math.cos(a), up, Math.sin(a) * 0.7 + 0.25).normalize().multiplyScalar(spread);
+    };
+    return {
+      fire: Array.from({ length: FIRE }, () => ({ dir: dir(rand(0.12, 0.42)), size: rand(0.25, 0.5), delay: rand(0, 0.08) })),
+      sparks: Array.from({ length: SPARKS }, () => ({ vel: dir(rand(1.4, 3.2)), life: rand(0.5, 1.1), size: rand(0.02, 0.045) })),
+      chunks: Array.from({ length: CHUNKS }, (_, i) => ({
+        vel: dir(rand(0.9, 1.8)),
+        spin: new THREE.Vector3(rand(-14, 14), rand(-14, 14), rand(-14, 14)),
+        size: [rand(0.04, 0.09), rand(0.03, 0.07), 0.02],
+        color: COLORS[i % COLORS.length],
+      })),
+    };
+  }, []);
+  const fireMats = useMemo(
+    () =>
+      parts.fire.map(
+        () =>
+          new THREE.SpriteMaterial({
+            map: getGlowTexture(),
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            opacity: 0,
+          }),
+      ),
+    [parts],
+  );
+  const sparkMat = useMemo(
+    () =>
+      new THREE.SpriteMaterial({
+        map: getGlowTexture(),
+        color: '#ffc45a',
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    [],
+  );
+  useEffect(
+    () => () => {
+      fireMats.forEach((m) => m.dispose());
+      sparkMat.dispose();
+    },
+    [fireMats, sparkMat],
+  );
+  useEffect(() => {
+    if (trigger > 0) start.current = performance.now();
+  }, [trigger]);
+
+  const tmp = useMemo(() => new THREE.Color(), []);
+  useFrame(() => {
+    const g = group.current;
+    if (!g) return;
+    const t = (performance.now() - start.current) / 1000;
+    g.visible = t >= 0 && t < BOOM_SECONDS;
+    light.current.intensity = g.visible ? 9 * Math.max(0, 1 - t / 0.35) ** 2 : 0;
+    if (!g.visible) return;
+    const [fireGroup, sparkGroup, chunkGroup] = g.children;
+    fireGroup.children.forEach((sprite, i) => {
+      const p = parts.fire[i];
+      const k = clamp01((t - p.delay) / 0.75);
+      const out = 1 - (1 - k) ** 3;
+      sprite.position.copy(p.dir).multiplyScalar(0.2 + out);
+      const sz = p.size * (0.3 + out * 1.3);
+      sprite.scale.set(sz, sz, 1);
+      if (k < 0.3) tmp.copy(FIRE_HOT).lerp(FIRE_MID, k / 0.3);
+      else tmp.copy(FIRE_MID).lerp(FIRE_END, (k - 0.3) / 0.7);
+      fireMats[i].color.copy(tmp);
+      fireMats[i].opacity = k <= 0 ? 0 : Math.min(1, k * 12) * (1 - k);
+    });
+    sparkGroup.children.forEach((sprite, i) => {
+      const p = parts.sparks[i];
+      const k = t / p.life;
+      sprite.visible = k < 1;
+      if (!sprite.visible) return;
+      sprite.position.set(p.vel.x * t, p.vel.y * t - 4.9 * t * t, p.vel.z * t);
+      const sz = p.size * (1 - k * 0.6);
+      sprite.scale.set(sz, sz, 1);
+    });
+    sparkMat.opacity = 1;
+    chunkGroup.children.forEach((mesh, i) => {
+      const p = parts.chunks[i];
+      // Fliegen, fallen und auf dem Tisch liegen bleiben (Gruppe steht auf der Tischplatte)
+      const y = CENTER_Y + p.vel.y * t - 4.9 * t * t;
+      const landed = y <= 0.01;
+      const tt = landed ? Math.max(0, (p.vel.y + Math.sqrt(p.vel.y ** 2 + 4 * 4.9 * CENTER_Y)) / 9.8) : t;
+      mesh.position.set(p.vel.x * tt, landed ? 0.01 : y, p.vel.z * tt);
+      mesh.rotation.set(p.spin.x * tt, p.spin.y * tt, p.spin.z * tt);
+      mesh.scale.setScalar(t > BOOM_SECONDS - 0.5 ? (BOOM_SECONDS - t) / 0.5 : 1);
+    });
+  });
+
+  return (
+    <>
+      <pointLight ref={light} position={[0, CENTER_Y, 0.3]} color="#ff9a40" intensity={0} distance={4} decay={2} />
+      <group ref={group} visible={false}>
+        <group position={[0, CENTER_Y, 0]}>
+          {fireMats.map((m, i) => (
+            <sprite key={i} material={m} renderOrder={6} />
+          ))}
+        </group>
+        <group position={[0, CENTER_Y, 0]}>
+          {parts.sparks.map((_, i) => (
+            <sprite key={i} material={sparkMat} renderOrder={6} />
+          ))}
+        </group>
+        <group>
+          {parts.chunks.map((p, i) => (
+            <mesh key={i}>
+              <boxGeometry args={p.size} />
+              <meshStandardMaterial color={p.color} roughness={0.6} />
+            </mesh>
+          ))}
+        </group>
+      </group>
+    </>
+  );
+}
+
 export default function Wheel({ active, entries, spin }) {
   const root = useRef();
   const face = useRef();
@@ -192,6 +350,8 @@ export default function Wheel({ active, entries, spin }) {
   const angle = useRef(0); // aktuelle Drehung (im Uhrzeigersinn, rad)
   const current = useRef(null); // laufende Drehung { key, from, to }
   const [puff, setPuff] = useState(0);
+  const [boom, setBoom] = useState(0);
+  const boomAt = useRef(-Infinity);
   const [doneKey, setDoneKey] = useState(null);
   const firstRender = useRef(true);
 
@@ -202,8 +362,18 @@ export default function Wheel({ active, entries, spin }) {
       appear.current = active ? 1 : 0;
       return;
     }
-    setPuff((n) => n + 1);
-    sfx.poof();
+    if (active) {
+      setPuff((n) => n + 1);
+      sfx.poof();
+    } else {
+      // Weg mit einem Knall: kurz aufblähen, dann zerplatzen
+      boomAt.current = performance.now() + 120;
+      setTimeout(() => {
+        setBoom((n) => n + 1);
+        sfx.boom();
+        shake(0.025, 450);
+      }, 120);
+    }
   }, [active]);
   const lastPeg = useRef(null);
 
@@ -233,11 +403,20 @@ export default function Wheel({ active, entries, spin }) {
     const g = root.current;
     if (!g) return;
     // Erscheinen: kurz nach dem Rauch aus dem Nichts "aufploppen"
-    appear.current = THREE.MathUtils.damp(appear.current, active ? 1 : 0, active ? 5 : 9, delta);
-    const a = appear.current;
-    g.visible = a > 0.01;
+    let s;
+    if (active) {
+      appear.current = THREE.MathUtils.damp(appear.current, 1, 5, delta);
+      s = backOut(clamp01(appear.current));
+    } else {
+      // Bis zum Knall zittert das Rad und bläht sich auf, danach ist es weg
+      const left = (boomAt.current - performance.now()) / 120;
+      appear.current = left > 0 ? 1 : 0;
+      s = left > 0 ? 1 + (1 - left) * 0.12 : 0;
+      if (left > 0) g.position.x = (Math.random() - 0.5) * 0.02;
+    }
+    g.visible = s > 0.01;
     if (!g.visible) return;
-    const s = active ? backOut(clamp01(a)) : a;
+    if (active) g.position.x = 0;
     g.scale.setScalar(Math.max(0.001, s));
 
 
@@ -293,6 +472,8 @@ export default function Wheel({ active, entries, spin }) {
   return (
     <group position={WHEEL_POS.toArray()}>
       <Smoke trigger={puff} />
+      <Smoke trigger={boom} dark />
+      <Explosion trigger={boom} />
       <group ref={root} visible={false}>
         {/* Standfuß */}
         <mesh position={[0, 0.015, 0]} castShadow>

@@ -85,6 +85,7 @@ Bei `/smite`, `/shrink`, `/grow`, `/normal` und `/drink` gehen mehrere Ziele gle
 - **Spielautomaten** an den Seitenwänden: anklicken zieht den Hebel. Nur für dich, ohne Einsatz.
   Solange die Maus über einem Automaten ist, bleibt der Blick stehen.
 - **Barbesucher**: ein Mann im Anzug sitzt an der Bar, nippt am Whisky und dreht sich ab und zu zum Tisch um.
+- **Glücksrad**: erscheint in einer Rauchwolke und verschwindet mit einer kleinen Explosion.
 - **Dealer**: wenn länger nichts passiert, schaut er auf seine Armbanduhr.
 
 ### Geheimnis
