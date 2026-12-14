@@ -6,14 +6,14 @@ import { CARD_W, LOOK_BASE_PITCH, SEAT_RADIUS, TABLE_TOP, hueFromString, polar }
 import { looks } from '../looks.js';
 import { SkinBody, SkinHead, makeSkinMats } from './skins.jsx';
 import HellPit from './HellPit.jsx';
-import { KICK_SECONDS, drunkStrength, fx, fxTime, gripAmount, holeOpen, shake, sinkDepth, untilFromMs } from '../fx.js';
+import { BAR_TIMING, KICK_SECONDS, drunkStrength, fx, fxTime, gripAmount, holeOpen, shake, sinkDepth, untilFromMs } from '../fx.js';
 import { Smoke } from './Wheel.jsx';
 import { socket } from '../socket.js';
 import { sfx } from '../sound.js';
 
 export const SIZE_SCALE = { small: 0.62, normal: 1, big: 1.55 };
 // Shot-Gläser liegen rechts neben dem Kartenplatz (Sitz-Koordinaten, nicht skaliert)
-const SHOT_POS = (i) => new THREE.Vector3(-0.3 - i * 0.11, TABLE_TOP, 1.05);
+export const SHOT_POS = (i) => new THREE.Vector3(-0.3 - i * 0.11, TABLE_TOP, 1.05);
 const MOUTH = new THREE.Vector3(0, -0.07, 0.2); // Kopf-Koordinaten
 const CHAR_COLOR = new THREE.Color('#1a1311');
 // Trinkanimation (etwas gemächlicher; der Server lässt erst danach den nächsten Shot zu)
@@ -55,7 +55,58 @@ function Bolt({ start, top = 4.1, bottom }) {
 }
 
 /** Kleiner Shot auf dem Tisch (oder in der Hand). */
-function ShotGlass({ onClick, ...props }) {
+// Sterne, die nach dem Flaschenwurf um den Kopf kreisen
+let starTexture = null;
+function getStarTexture() {
+  if (starTexture) return starTexture;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffe14a';
+  g.strokeStyle = '#a86a00';
+  g.lineWidth = 3;
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 12 : 28;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r);
+  }
+  g.closePath();
+  g.fill();
+  g.stroke();
+  starTexture = new THREE.CanvasTexture(c);
+  starTexture.colorSpace = THREE.SRGBColorSpace;
+  return starTexture;
+}
+const DIZZY_SECONDS = 3.5;
+function DizzyStars({ hitAt, y }) {
+  const group = useRef();
+  const mat = useMemo(() => new THREE.SpriteMaterial({ map: getStarTexture(), transparent: true, depthWrite: false }), []);
+  useEffect(() => () => mat.dispose(), [mat]);
+  useFrame(() => {
+    const g = group.current;
+    if (!g) return;
+    const t = (performance.now() - hitAt) / 1000;
+    g.visible = t >= 0 && t < DIZZY_SECONDS;
+    if (!g.visible) return;
+    mat.opacity = Math.min(1, (DIZZY_SECONDS - t) * 2);
+    g.children.forEach((star, i) => {
+      const a = t * 4 + (i / g.children.length) * Math.PI * 2;
+      star.position.set(Math.cos(a) * 0.2, Math.sin(a * 2) * 0.025, Math.sin(a) * 0.2);
+      const sz = 0.075 * (1 + 0.15 * Math.sin(t * 9 + i));
+      star.scale.set(sz, sz, 1);
+    });
+  });
+  return (
+    <group ref={group} position={[0, y, 0]} visible={false}>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <sprite key={i} material={mat} />
+      ))}
+    </group>
+  );
+}
+
+export function ShotGlass({ onClick, ...props }) {
   return (
     <group {...props} onClick={onClick}>
       <mesh position={[0, 0.03, 0]}>
@@ -90,7 +141,7 @@ function ShotGlass({ onClick, ...props }) {
  * In der Ego-Perspektive sieht man von sich selbst nur Arme und Hände.
  */
 
-const HEAD_Y = 1.55;
+export const HEAD_Y = 1.55;
 const SHOULDER = new THREE.Vector3(0.2, 1.26, 0.1);
 const UPPER_ARM = 0.35;
 const FOREARM = 0.36;
@@ -307,6 +358,10 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
   // Effekte des Hosts
   const smiteAt = fxTime('smite', player.id);
   const poofAt = fxTime('poof', player.id);
+  // Flasche vom Barkeeper: Treffer, Sterne und eine Beule
+  const bonkHitAt = fxTime('bonk', player.id) + BAR_TIMING.bonkHit * 1000;
+  const bonkUntil = useMemo(() => untilFromMs(player.bonkMs ?? 0), [player.bonkMs]);
+  const bump = useRef();
   const drinkAt = fxTime('drink', player.id);
   const charredUntil = useMemo(() => untilFromMs(player.charredMs ?? 0), [player.charredMs]);
   const drunkUntil = useMemo(() => untilFromMs(player.drunkMs ?? 0), [player.drunkMs]);
@@ -385,6 +440,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       hat: m(`hsl(${(look.hue + 180) % 360}, 12%, 16%)`, { roughness: 0.85 }),
       band: m(look.tie, { roughness: 0.6 }),
       eyeWhite: m('#f6f3ea', { roughness: 0.3 }),
+      bump: m('#e8907a', { roughness: 0.45 }),
       pupil: m('#16110d', { roughness: 0.2 }),
       trousers: m('#1c1a22', { roughness: 0.85 }),
       shoe: m('#0d0b0a', { roughness: 0.4 }),
@@ -473,6 +529,17 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       body.current.rotation.y = THREE.MathUtils.damp(body.current.rotation.y, yaw * 0.3, 6, delta);
     }
     head.current.rotation.z = Math.sin(now / 480) * 0.16 * drunk;
+    // Treffer: Kopf zuckt, Beule wächst und bleibt, bis der Barkeeper wieder bedient
+    const sinceHit = now - bonkHitAt;
+    if (sinceHit >= 0 && sinceHit < 600) head.current.rotation.x += 0.5 * Math.exp(-sinceHit / 120) * Math.min(1, delta * 20);
+    if (bump.current) {
+      const showBump = sinceHit >= 0 && now < bonkUntil;
+      bump.current.visible = showBump;
+      if (showBump) {
+        const g = Math.min(1, sinceHit / 180);
+        bump.current.scale.setScalar(g * (1 + 0.25 * Math.sin(Math.min(1, sinceHit / 400) * Math.PI)));
+      }
+    }
 
     // Eigener Zustand kommt direkt aus der App, der der anderen über die Blick-Updates.
     const holding = isMe ? selfHolding : state?.holding === true;
@@ -562,6 +629,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         <ShotGlass position={[0, -0.03, 0]} />
       </group>
       {charred && <Smoke trigger={smokeTick} y={HEAD_Y + 0.25} size={0.35} />}
+      {Number.isFinite(bonkHitAt) && <DizzyStars hitAt={bonkHitAt} y={HEAD_Y + 0.24} />}
       {/* Stuhl mit Lehne */}
       <mesh position={[0, 0.6, -0.02]} material={mats.chairCushion} castShadow>
         <cylinderGeometry args={[0.24, 0.24, 0.08, 24]} />
@@ -668,6 +736,10 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         </group>
 
         <group ref={head} position={[0, HEAD_Y, 0]}>
+          {/* Beule nach dem Flaschenwurf */}
+          <mesh ref={bump} position={[0.035, 0.15, 0.03]} visible={false} material={mats.bump}>
+            <sphereGeometry args={[0.04, 12, 10]} />
+          </mesh>
           {skinId ? (
             <SkinHead id={skinId} mats={mats} />
           ) : (

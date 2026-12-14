@@ -84,6 +84,10 @@ Bei `/smite`, `/shrink`, `/grow`, `/normal` und `/drink` gehen mehrere Ziele gle
   Lautstärke über 🔊 oben rechts (Rechtsklick schaltet stumm). Die Einstellung wird gespeichert.
 - **Spielautomaten** an den Seitenwänden: anklicken zieht den Hebel. Nur für dich, ohne Einsatz.
   Solange die Maus über einem Automaten ist, bleibt der Blick stehen.
+- **Barkeeper und Zapfhahn** (Selbstbedienung): Hinter dem Dealer steht ein Barkeeper. Klick auf den Zapfhahn
+  auf dem Tresen, dann zapft er und das Glas fliegt im Bogen zu deinem Platz. Wer mehr als 3 Mal pro Minute
+  bestellt, bekommt eine Flasche an den Kopf (Sterne, Beule) und wird 30 Sekunden nicht bedient.
+  Der Host kann die Selbstbedienung unter **Einstellungen** ausschalten. `/drink` geht immer.
 - **Barbesucher**: ein Mann im Anzug sitzt an der Bar, nippt am Whisky und dreht sich ab und zu zum Tisch um.
 - **Glücksrad**: erscheint in einer Rauchwolke und verschwindet mit einer kleinen Explosion.
 - **Dealer**: wenn länger nichts passiert, schaut er auf seine Armbanduhr.

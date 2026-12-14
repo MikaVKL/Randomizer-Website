@@ -10,6 +10,7 @@ import CameraRig from './CameraRig.jsx';
 import Room from './Room.jsx';
 import Wheel from './Wheel.jsx';
 import BarGuest from './BarGuest.jsx';
+import Bartender from './Bartender.jsx';
 import { fx, untilFromMs } from '../fx.js';
 
 /**
@@ -167,6 +168,7 @@ export default function Scene({
         <Lighting spotAngle={spotAngle} />
         <Lamp />
         <BarGuest />
+        <Bartender players={players} angleOf={angleOf} selfService={room?.settings.selfService !== false} />
         <HellLight />
 
         <Room onSecret={onSecret} />

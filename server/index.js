@@ -30,6 +30,11 @@ const SMITE_MS = 30_000;
 const DRUNK_MS = 20_000;
 const MAX_DRUNK_LEVEL = 5;
 const DRINK_COOLDOWN_MS = 2600;
+// Selbstbedienung an der Bar: Barkeeper zapft, das Glas fliegt zum Platz
+const SERVE_MS = 2400;
+const ORDER_WINDOW_MS = 60_000;
+const ORDER_LIMIT = 3; // mehr Bestellungen pro Minute: Flasche an den Kopf
+const BONK_MS = 30_000;
 const MAX_SHOTS = 3;
 // Kick: so lange läuft die Höllen-Animation, bevor der Platz frei wird
 const KICK_ANIMATION_MS = Number(process.env.KICK_ANIMATION_MS) || 4000;
@@ -156,6 +161,7 @@ function publicState(room) {
       charredMs: Math.max(0, (p.charredUntil ?? 0) - Date.now()),
       drunkMs: Math.max(0, (p.drunkUntil ?? 0) - Date.now()),
       drunkLevel: (p.drunkUntil ?? 0) > Date.now() ? (p.drunkLevel ?? 1) : 0,
+      bonkMs: Math.max(0, (p.bonkUntil ?? 0) - Date.now()),
       size: p.size ?? 'normal',
       shots: p.shots ?? 0,
     })),
@@ -301,7 +307,7 @@ io.on('connection', (socket) => {
       players: [],
       round: 0,
       phase: 'lobby',
-      settings: { mode: 'cards', impostorMin: 1, impostorMax: 1, revealTeammates: false, deck: firstDeck },
+      settings: { mode: 'cards', impostorMin: 1, impostorMax: 1, revealTeammates: false, selfService: true, deck: firstDeck },
       wheel: { entries: [], spin: null, spins: 0 },
       hue: 0,
       dealOrder: [],
@@ -429,6 +435,7 @@ io.on('connection', (socket) => {
       s.impostorMin = Math.min(s.impostorMin, s.impostorMax);
     }
     if (typeof payload?.revealTeammates === 'boolean') s.revealTeammates = payload.revealTeammates;
+    if (typeof payload?.selfService === 'boolean') s.selfService = payload.selfService;
     if ((payload?.mode === 'cards' || payload?.mode === 'wheel') && !isSpinning(room)) s.mode = payload.mode;
     if (typeof payload?.deck === 'string' && getDecks().has(payload.deck)) {
       room.settings.deck = payload.deck;
@@ -675,6 +682,43 @@ io.on('connection', (socket) => {
     player.drunkUntil = Math.max(player.drunkUntil ?? 0, now) + DRUNK_MS;
     fxEvent(room, 'drink', [player.id]);
     broadcast(room);
+  });
+
+  // --- Bar: selbst bestellen ---------------------------------------------------
+  socket.on('bar:order', (_payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
+    const { room, player } = ctx;
+    if (player.kicked) return reply({ error: 'Erst wieder hochklettern.' });
+    if (room.settings.selfService === false) return reply({ error: 'Die Bar ist zu. Der Host hat die Selbstbedienung ausgeschaltet.' });
+    const now = Date.now();
+    if ((player.bonkUntil ?? 0) > now) return reply({ error: 'Der Barkeeper ignoriert dich gerade.' });
+    if ((room.barBusyUntil ?? 0) > now) return reply({ error: 'Der Barkeeper ist gerade beschäftigt …' });
+    player.orders = (player.orders ?? []).filter((t) => now - t < ORDER_WINDOW_MS);
+    if (player.orders.length >= ORDER_LIMIT) {
+      // Zu oft bestellt: Flasche fliegt
+      player.orders = [];
+      player.bonkUntil = now + BONK_MS;
+      room.barBusyUntil = now + 1800;
+      fxEvent(room, 'bonk', [player.id]);
+      broadcast(room);
+      return reply({ bonk: true });
+    }
+    if ((player.shots ?? 0) + (player.pendingShots ?? 0) >= MAX_SHOTS) {
+      return reply({ error: 'Du hast noch volle Gläser vor dir.' });
+    }
+    player.orders.push(now);
+    player.pendingShots = (player.pendingShots ?? 0) + 1;
+    room.barBusyUntil = now + SERVE_MS;
+    fxEvent(room, 'serve', [player.id]);
+    setTimeout(() => {
+      player.pendingShots = Math.max(0, (player.pendingShots ?? 1) - 1);
+      if (!room.players.includes(player) || player.kicked) return;
+      player.shots = Math.min(MAX_SHOTS, (player.shots ?? 0) + 1);
+      broadcast(room);
+    }, SERVE_MS);
+    reply({ ok: true, left: ORDER_LIMIT - player.orders.length });
   });
 
   // --- Kick: ab in die Hölle (nur Host) -------------------------------------

@@ -129,6 +129,7 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
   const connectedCount = room.players.filter((p) => p.connected).length;
   const inRound = !wheelMode && room.phase === 'dealt' && room.dealOrder.includes(playerId);
   const myShots = room.players.find((p) => p.id === playerId)?.shots ?? 0;
+  const myBonkS = Math.ceil((room.players.find((p) => p.id === playerId)?.bonkMs ?? 0) / 1000);
   const numberOf = new Map(numberedPlayers(room).map((e) => [e.player.id, e.n]));
   const { impostorMin, impostorMax, revealTeammates } = room.settings;
   // Mehr als Spieler - 1 geht nicht; der Server begrenzt beim Austeilen genauso.
@@ -242,6 +243,9 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
               <span className="muted"> (oder das Glas anklicken)</span>
             </div>
           )}
+          {myBonkS > 0 && (
+            <div className="shot-offer">🍾 Autsch! Der Barkeeper bedient dich erst in {myBonkS} s wieder.</div>
+          )}
           {isHost && room.spotlight && (
             <div className="shot-offer">
               💡 Spotlight auf {room.players.find((p) => p.id === room.spotlight)?.name ?? '?'}{' '}
@@ -294,6 +298,14 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
                   onChange={(e) => setSettings({ revealTeammates: e.target.checked })}
                 />
                 Impostoren sehen sich gegenseitig
+              </label>
+              <label className="check" title="Alle können am Zapfhahn hinter dem Dealer selbst bestellen">
+                <input
+                  type="checkbox"
+                  checked={room.settings.selfService !== false}
+                  onChange={(e) => setSettings({ selfService: e.target.checked })}
+                />
+                Selbstbedienung an der Bar
               </label>
               {room.decks.length > 1 && (
                 <select value={room.settings.deck ?? ''} onChange={(e) => setSettings({ deck: e.target.value })}>

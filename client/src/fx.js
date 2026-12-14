@@ -1,11 +1,14 @@
 import { socket } from './socket.js';
 import { sfx } from './sound.js';
+import { getPlayerId as myId } from './identity.js';
 // Gemeinsame, sich schnell ändernde Effekt-Werte für die 3D-Szene (bewusst außerhalb von React).
 
 /** Kamerawackeln: bis zu diesem Zeitpunkt (performance.now) mit dieser Stärke. */
 export const fx = {
   // Maus über einem anklickbaren Objekt (z. B. Spielautomat): Blick hält an
   lookHold: 0,
+  // Letzte Aktion an der Bar: { type: 'serve' | 'bonk', id, at }
+  barEvent: null,
   shakeUntil: 0,
   shakeAmp: 0,
   // Glut aus einem Höllenloch (eine feste Lichtquelle, die nur verschoben wird)
@@ -55,6 +58,9 @@ export function gripAmount(t) {
 // Einmalige Effekte vom Server (Blitz, Rauch, Trinken): Zeitpunkt pro Spieler
 // ---------------------------------------------------------------------------
 
+/** Ablauf an der Bar (Sekunden ab Bestellung). Der Server stellt das Glas nach 2,4 s hin. */
+export const BAR_TIMING = { serveFly: 1.05, serveLand: 2.25, bonkThrow: 0.75, bonkHit: 1.3 };
+
 const fxTimes = new Map(); // `${type}:${id}` -> performance.now()
 
 /** Wann lief dieser Effekt für diese Person zuletzt (oder -Infinity)? */
@@ -73,6 +79,20 @@ socket.on('fx', ({ type, ids }) => {
     sfx.poof();
   } else if (type === 'drink') {
     setTimeout(() => sfx.gulp(), 450);
+  } else if (type === 'serve' || type === 'bonk') {
+    // Barkeeper: Zeitplan der Animation steht in BAR_TIMING
+    fx.barEvent = { type, id: ids?.[0], at: now };
+    if (type === 'serve') {
+      sfx.pour();
+      setTimeout(() => sfx.whoosh(), BAR_TIMING.serveFly * 1000);
+      setTimeout(() => sfx.clink(), BAR_TIMING.serveLand * 1000);
+    } else {
+      setTimeout(() => sfx.whoosh(), BAR_TIMING.bonkThrow * 1000);
+      setTimeout(() => {
+        sfx.bonk();
+        if (ids?.[0] === myId()) shake(0.05, 600);
+      }, BAR_TIMING.bonkHit * 1000);
+    }
   }
 });
 

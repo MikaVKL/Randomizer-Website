@@ -216,6 +216,7 @@ export default function App() {
 
   return (
     <>
+      <Toast />
       <Scene
         room={room}
         playerId={playerId}
@@ -273,4 +274,27 @@ export default function App() {
       {!connected && <div className="banner">Keine Verbindung zum Server, verbinde neu …</div>}
     </>
   );
+}
+
+/** Kurze Meldung oben in der Mitte (z. B. vom Barkeeper). Auslösen mit dem Event "impostor-toast". */
+function Toast() {
+  const [msg, setMsg] = useState(null);
+  useEffect(() => {
+    let timer = null;
+    const onToast = (e) => {
+      setMsg({ text: String(e.detail), key: performance.now() });
+      clearTimeout(timer);
+      timer = setTimeout(() => setMsg(null), 3200);
+    };
+    window.addEventListener('impostor-toast', onToast);
+    return () => {
+      window.removeEventListener('impostor-toast', onToast);
+      clearTimeout(timer);
+    };
+  }, []);
+  return msg ? (
+    <div className="toast" key={msg.key}>
+      {msg.text}
+    </div>
+  ) : null;
 }

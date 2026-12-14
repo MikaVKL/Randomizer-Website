@@ -251,3 +251,11 @@ button.active { border-color: var(--gold); }
 /* Shot / Spotlight-Hinweis */
 .shot-offer { margin-bottom: 8px; font-size: 0.92rem; }
 .shot-offer button { margin-left: 4px; }
+
+.toast {
+  position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 40;
+  background: rgba(20, 14, 10, 0.92); color: #ffe7c2; border: 1px solid #8a6a32;
+  padding: 8px 16px; border-radius: 10px; font-size: 0.95rem; pointer-events: none;
+  animation: toast-in 0.2s ease-out;
+}
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }

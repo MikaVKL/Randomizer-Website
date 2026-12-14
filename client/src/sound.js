@@ -193,6 +193,30 @@ export const sfx = {
     [0, 0.28].forEach((at) => tone({ at, dur: 0.12, peak: 0.35, freq: 220, freqEnd: 90 }));
     tone({ at: 0.7, dur: 0.25, peak: 0.12, type: 'triangle', freq: 300, freqEnd: 600 }); // "ahh"
   },
+  /** Zapfhahn: Hebel klackt, dann zischt und plätschert es */
+  pour() {
+    if (!ready()) return;
+    noise({ dur: 0.05, peak: 0.15, attack: 0.004, type: 'lowpass', freq: 700 });
+    noise({ at: 0.08, dur: 0.85, peak: 0.16, attack: 0.08, type: 'bandpass', freq: 2600, freqEnd: 1800, q: 0.9 });
+    noise({ at: 0.15, dur: 0.75, peak: 0.12, attack: 0.1, type: 'bandpass', freq: 600, freqEnd: 900, q: 2 });
+  },
+  /** Etwas fliegt durch die Luft */
+  whoosh() {
+    if (!ready()) return;
+    noise({ dur: 0.45, peak: 0.14, attack: 0.15, type: 'bandpass', freq: 500, freqEnd: 1600, q: 1.2 });
+  },
+  /** Flasche trifft den Kopf: hohles "Bonk" mit Glasklang, danach zwitschernde Vögelchen */
+  bonk() {
+    if (!ready()) return;
+    tone({ dur: 0.18, peak: 0.55, attack: 0.002, type: 'sine', freq: 380, freqEnd: 150 });
+    noise({ dur: 0.08, peak: 0.4, attack: 0.002, type: 'bandpass', freq: 900, q: 3 });
+    tone({ at: 0.01, dur: 0.6, peak: 0.07, freq: 2900 });
+    tone({ at: 0.01, dur: 0.5, peak: 0.05, freq: 4300 });
+    for (let i = 0; i < 4; i++) {
+      tone({ at: 0.35 + i * 0.32, dur: 0.07, peak: 0.06, type: 'sine', freq: 2600, freqEnd: 3600 });
+      tone({ at: 0.45 + i * 0.32, dur: 0.06, peak: 0.05, type: 'sine', freq: 3400, freqEnd: 2700 });
+    }
+  },
   /** Glas abstellen */
   clink() {
     if (!ready()) return;
