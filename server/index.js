@@ -169,6 +169,20 @@ function broadcast(room) {
 }
 
 // Die Karte geht ausschließlich an die Verbindungen dieses einen Spielers.
+/** Nach einem Kick in derselben Runde wieder da: die alte Karte und der alte Platz in der Austeil-Reihenfolge. */
+function restoreKickedCard(room, player) {
+  const key = player.name.toLowerCase();
+  const saved = room.kickedCards.get(key);
+  if (!saved) return;
+  room.kickedCards.delete(key);
+  if (saved.round !== room.round || room.phase !== 'dealt' || player.card) return;
+  player.card = saved.card;
+  if (saved.id !== player.id) {
+    room.dealOrder = room.dealOrder.map((id) => (id === saved.id ? player.id : id));
+    if (room.lastImpostors.delete(saved.id)) room.lastImpostors.add(player.id);
+  }
+}
+
 function sendCard(room, player) {
   if (room.phase !== 'dealt' || !player.card) return;
   io.to(`${room.code}:${player.id}`).emit('card', { round: room.round, ...player.card });
@@ -291,6 +305,7 @@ io.on('connection', (socket) => {
       wheel: { entries: [], spin: null, spins: 0 },
       hue: 0,
       dealOrder: [],
+      kickedCards: new Map(), // Name -> Karte von Gekickten (nur für die laufende Runde)
       lastImpostors: new Set(),
       lastActivity: Date.now(),
     };
@@ -331,6 +346,7 @@ io.on('connection', (socket) => {
         console.log(`[${room.code}] Spieler beigetreten (${room.players.length})`);
       }
     }
+    restoreKickedCard(room, player);
     attach(room, player);
     ack({ ok: true, code: room.code, playerId: player.id });
   });
@@ -513,6 +529,7 @@ io.on('connection', (socket) => {
     room.phase = 'dealt';
     room.hue = randomInt(360); // gemeinsame Kartenfarbe dieser Runde
     room.dealOrder = participants.map((p) => p.id);
+    room.kickedCards.clear();
 
     // Bewusst ohne Rollen: Die Konsole des Hosts verrät nichts.
     console.log(`[${room.code}] Runde ${room.round} an ${participants.length} Spieler ausgeteilt`);
@@ -673,6 +690,10 @@ io.on('connection', (socket) => {
 
     target.kicked = true;
     if (room.spotlight === target.id) room.spotlight = null;
+    // Karte aufheben: Wer in derselben Runde wieder hochklettert, bekommt sie zurück (Kick ist nur ein Gag).
+    if (target.card && room.phase === 'dealt') {
+      room.kickedCards.set(target.name.toLowerCase(), { id: target.id, card: target.card, round: room.round });
+    }
     target.card = null;
     clearTimeout(target.disconnectTimer);
     // Die gekickte Person bekommt nur noch die Nachricht, keine Raum-Updates mehr.
