@@ -155,6 +155,16 @@ const LAP_HAND = new THREE.Vector3(0.16, 0.78, 0.3);
 // Monokel vor dem rechten Auge (Kopf-Koordinaten); die rechte Hand ist lokal -x
 const MONOCLE_EYE = new THREE.Vector3(-0.058, 0.035, 0.178);
 const MONOCLE_GRIP = new THREE.Vector3(-0.085, -0.03, 0.2);
+// Kettchen: am Revers befestigt (Körper-Koordinaten)
+const CHAIN_ANCHOR = new THREE.Vector3(-0.085, 1.12, 0.16);
+const MONO_IN = 0.95; // Sekunden: einsetzen, Hand wieder runter
+const MONO_OUT = 1.6; // Sekunden: rausfallen, baumeln, wegstecken
+const bounceOut = (k) => {
+  if (k < 1 / 2.75) return 7.5625 * k * k;
+  if (k < 2 / 2.75) return 7.5625 * (k -= 1.5 / 2.75) * k + 0.75;
+  if (k < 2.5 / 2.75) return 7.5625 * (k -= 2.25 / 2.75) * k + 0.9375;
+  return 7.5625 * (k -= 2.625 / 2.75) * k + 0.984375;
+};
 
 const SKIN_TONES = ['#f1c9a5', '#e0ac85', '#c68863', '#9a6242', '#6e4630', '#f5d5bd'];
 const HAIR_COLORS = ['#1d1410', '#3b2414', '#6b4423', '#a8743a', '#2b2b2b', '#8c8c8c'];
@@ -177,6 +187,9 @@ const tmp = {
   a: new THREE.Vector3(),
   b: new THREE.Vector3(),
   offset: new THREE.Vector3(),
+  anchor: new THREE.Vector3(),
+  c: new THREE.Vector3(),
+  sag: new THREE.Vector3(),
 };
 
 /** Zylinder (Höhe 1, entlang y) zwischen zwei Punkten aufspannen. */
@@ -344,7 +357,10 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
   const monocle = useRef();
   const leftArm = useRef();
   const rightArm = useRef();
-  const pose = useRef({ hold: 0, monocle: 0 });
+  const pose = useRef({ hold: 0, monoOn: false, monoSince: -Infinity });
+  const monoEye = useRef();
+  const chainA = useRef();
+  const chainB = useRef();
   const sink = useRef();
   // Kick: lokaler Startzeitpunkt der Höllenfahrt
   const kickStart = useRef(null);
@@ -545,7 +561,18 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     const holding = isMe ? selfHolding : state?.holding === true;
     const zooming = !isMe && !holding && state?.zoom === true;
     p.hold = THREE.MathUtils.damp(p.hold, holding ? 1 : 0, 6, delta);
-    p.monocle = THREE.MathUtils.damp(p.monocle, zooming ? 1 : 0, 7, delta);
+    // Monokel: einsetzen (Hand hoch und wieder runter), beim Aufhören fällt es raus und baumelt am Kettchen
+    if (zooming !== p.monoOn) {
+      p.monoOn = zooming;
+      p.monoSince = now;
+    }
+    const monoT = (now - p.monoSince) / 1000;
+    const monoIn = p.monoOn ? monoT : Infinity;
+    const monoOut = !p.monoOn ? monoT : Infinity;
+    // Hand am Auge: hin (0-0.35 s), kurz halten, wieder runter (0.45-0.85 s)
+    const monoReach = p.monoOn
+      ? THREE.MathUtils.smoothstep(monoIn, 0, 0.35) * (1 - THREE.MathUtils.smoothstep(monoIn, 0.45, 0.85))
+      : 0;
 
     head.current.updateMatrix();
     body.current.updateMatrix();
@@ -573,9 +600,9 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         tmp.hand.lerp(tmp.a, toGlass);
         tmp.hand.lerp(tmp.b, toMouth);
       }
-      if (side === -1 && p.monocle > 0.001) {
+      if (side === -1 && monoReach > 0.001) {
         tmp.b.copy(MONOCLE_GRIP).applyMatrix4(head.current.matrix);
-        tmp.hand.lerp(tmp.b, p.monocle);
+        tmp.hand.lerp(tmp.b, monoReach);
       }
       if (kickT != null && kickT > 0.4) {
         // An der Tischkante festkrallen (bleibt in der Welt stehen, während der Körper sinkt) …
@@ -599,18 +626,51 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       }
     }
 
-    // Monokel: entsteht in der Hand, wandert mit ihr nach oben und sitzt am Ende vor dem Auge.
-    // Position = Hand + (Auge - Griff) im Kopf-Koordinatensystem; bei vollem Zug liegt die Hand am Griff.
+    // Monokel: kommt mit der Hand hoch, bleibt danach allein im Auge (das Auge wirkt dahinter vergrößert).
     if (monocle.current) {
       const m = monocle.current;
-      m.visible = p.monocle > 0.02;
-      if (m.visible) {
+      const inEye = p.monoOn && monoIn >= 0.4;
+      const carried = p.monoOn && monoIn < 0.4;
+      const falling = monoOut < MONO_OUT;
+      m.visible = p.monoOn || falling;
+      tmp.anchor.copy(CHAIN_ANCHOR).applyMatrix4(body.current.matrix);
+      if (carried) {
+        // in der Hand: Position = Hand + (Auge - Griff) im Kopf-Koordinatensystem
         tmp.offset.subVectors(MONOCLE_EYE, MONOCLE_GRIP).applyQuaternion(head.current.quaternion);
         m.position.copy(rightArm.current.hand.position).add(tmp.offset);
         m.quaternion.copy(head.current.quaternion);
-        // in der ersten Hälfte der Bewegung in der Hand "aufklappen"
-        m.scale.setScalar(THREE.MathUtils.smoothstep(p.monocle, 0.02, 0.45));
+        m.scale.setScalar(THREE.MathUtils.smoothstep(monoIn, 0, 0.2));
+      } else if (inEye) {
+        m.position.copy(MONOCLE_EYE).applyMatrix4(head.current.matrix);
+        m.quaternion.copy(head.current.quaternion);
+        m.scale.setScalar(1);
+      } else if (falling) {
+        // rausfallen, am Kettchen hängen bleiben und auspendeln, dann weggesteckt
+        tmp.a.copy(MONOCLE_EYE).applyMatrix4(head.current.matrix);
+        tmp.b.copy(tmp.anchor).add(tmp.c.set(0, -0.13, 0.03));
+        m.position.lerpVectors(tmp.a, tmp.b, bounceOut(Math.min(1, monoOut / 0.4)));
+        const swing = Math.sin(monoOut * 11) * Math.exp(-monoOut * 2.2) * Math.min(1, monoOut / 0.3);
+        m.position.x += swing * 0.035;
+        m.rotation.set(0.3, 0, swing * 0.6);
+        m.scale.setScalar(1 - THREE.MathUtils.smoothstep(monoOut, MONO_OUT - 0.35, MONO_OUT));
       }
+      // Kettchen vom Revers zum Monokel, leicht durchhängend
+      const chainOn = m.visible && !carried;
+      chainA.current.visible = chainOn;
+      chainB.current.visible = chainOn;
+      if (chainOn) {
+        tmp.c.set(-0.03, -0.035, 0).multiplyScalar(m.scale.x).applyQuaternion(m.quaternion).add(m.position);
+        tmp.sag.lerpVectors(tmp.c, tmp.anchor, 0.5);
+        tmp.sag.y -= inEye ? 0.06 : 0.015;
+        tmp.sag.z += 0.03;
+        placeSegment(chainA.current, tmp.c, tmp.sag);
+        placeSegment(chainB.current, tmp.sag, tmp.anchor);
+      }
+    }
+    if (monoEye.current) {
+      // Lupen-Effekt: das Auge hinter dem Glas wirkt größer
+      const big = p.monoOn ? THREE.MathUtils.smoothstep(monoIn, 0.35, 0.55) : 0;
+      monoEye.current.scale.setScalar(1 + 0.45 * big);
     }
   });
 
@@ -658,10 +718,13 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         <mesh position={[0, 0, 0]} material={mats.glass}>
           <circleGeometry args={[0.032, 20]} />
         </mesh>
-        <mesh position={[-0.03, -0.09, 0]} rotation={[0, 0, -0.25]} material={mats.brass}>
-          <cylinderGeometry args={[0.0018, 0.0018, 0.16, 4]} />
-        </mesh>
       </group>
+      <mesh ref={chainA} material={mats.brass} visible={false}>
+        <cylinderGeometry args={[0.0018, 0.0018, 1, 4]} />
+      </mesh>
+      <mesh ref={chainB} material={mats.brass} visible={false}>
+        <cylinderGeometry args={[0.0018, 0.0018, 1, 4]} />
+      </mesh>
 
       {/* Arme und Hände (auch in der Ego-Perspektive sichtbar) */}
       <Arm armRef={leftArm} mats={mats} side={1} />
@@ -771,7 +834,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
           )}
           {/* Augen mit Pupillen und Brauen */}
           {!photo && [-1, 1].map((side) => (
-            <group key={side} position={[side * 0.058, 0.035, 0.132]}>
+            <group key={side} ref={side === -1 ? monoEye : undefined} position={[side * 0.058, 0.035, 0.132]}>
               <mesh scale={[1, 1.15, 0.6]} material={mats.eyeWhite}>
                 <sphereGeometry args={[0.026, 12, 10]} />
               </mesh>

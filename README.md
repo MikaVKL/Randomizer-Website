@@ -108,7 +108,7 @@ Es liegt nur im Arbeitsspeicher des Servers und ist nach dem Beenden weg.
 |---|---|---|
 | Umschauen | Maus bewegen (Blick folgt dem Cursor) / Handy: ziehen | A/D, W/S oder Pfeiltasten |
 | Wieder geradeaus schauen | Maus in die Mitte / Handy: Doppeltipp | – |
-| Zoomen (deine Figur hebt ein Monokel) | Mausrad oder rechte Maustaste halten / Handy: zwei Finger auseinander | – |
+| Zoomen (deine Figur klemmt sich ein Monokel ins Auge) | Mausrad oder rechte Maustaste halten / Handy: zwei Finger auseinander | – |
 | Eigene Karte aufnehmen / ablegen | Klick auf die Karte | Leertaste |
 | Karte umdrehen (wenn aufgenommen) | Seitlich ziehen, über die Hälfte schnappt sie um | F |
 | Karte wieder ablegen | Doppelklick | Leertaste |
