@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { getSavedName } from '../identity.js';
+import { getPrefillName } from '../identity.js';
 
 export default function Landing({ onCreate, onJoin, connected }) {
   const urlCode = (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
-  const [name, setName] = useState(getSavedName);
+  const [name, setName] = useState(getPrefillName);
   const [code, setCode] = useState(urlCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
