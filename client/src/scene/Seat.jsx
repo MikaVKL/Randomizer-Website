@@ -349,6 +349,28 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     };
   }, [player.name]);
 
+  const cheekMat = useMemo(
+    () => {
+      // Weicher, runder Verlauf statt harter Fleck
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255,70,90,1)');
+      grad.addColorStop(0.5, 'rgba(255,70,90,0.55)');
+      grad.addColorStop(1, 'rgba(255,70,90,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+      const map = new THREE.CanvasTexture(c);
+      map.colorSpace = THREE.SRGBColorSpace;
+      return new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0, depthWrite: false });
+    },
+    [],
+  );
+  useEffect(() => () => {
+    cheekMat.map?.dispose();
+    cheekMat.dispose();
+  }, [cheekMat]);
   const mats = useMemo(() => {
     const m = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
     const base = {
@@ -416,6 +438,8 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     const sc = p.scale;
     // Beschwipst: schwanken
     const drunk = Math.min(1, Math.max(0, (drunkUntil - now) / 3000));
+    // Rote Wangen: je mehr Shots (= mehr Restzeit), desto röter; blassen am Ende aus
+    cheekMat.opacity = drunk * Math.min(0.75, 0.35 + Math.max(0, drunkUntil - now) / 60000);
     if (sink.current) {
       sink.current.position.y = -depth;
       sink.current.visible = depth < 3.5;
@@ -695,6 +719,18 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
               <boxGeometry args={[0.05, 0.008, 0.006]} />
             </mesh>
           )}
+          {/* Rote Wangen nach einem Shot */}
+          {[-1, 1].map((side) => (
+            <mesh
+              key={`cheek${side}`}
+              position={[side * 0.084, -0.028, 0.129]}
+              rotation={[0.1, side * 0.6, 0]}
+              material={cheekMat}
+              renderOrder={2}
+            >
+              <planeGeometry args={[0.075, 0.055]} />
+            </mesh>
+          ))}
           {/* Bei Foto keine aufgesetzte Frisur (die Haare sind meist im Bild), Hüte bleiben */}
           {!(photo && look.hat === 2) && <Hat type={look.hat} mats={mats} />}
             </>

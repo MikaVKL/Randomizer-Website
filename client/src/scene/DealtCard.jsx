@@ -16,6 +16,7 @@ import {
 } from '../layout.js';
 import { getCardBackTexture, getCardGlowTexture, hueRotateColor, makeCardFaceTexture } from '../textures.js';
 import { looks } from '../looks.js';
+import { sfx } from '../sound.js';
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const easeOut = (t) => 1 - (1 - t) ** 3;
@@ -132,7 +133,9 @@ export default function DealtCard({ ownerId, index, angle, card, hue = 0, mine, 
       const f = flip.current;
       f.dragging = false;
       // Über die Hälfte gezogen: komplett umdrehen, sonst zurückfedern.
+      const before = Math.round(drag.angle / Math.PI);
       f.target = Math.round(f.angle / Math.PI) * Math.PI;
+      if (Math.round(f.target / Math.PI) !== before) sfx.flip();
       if (Math.round(f.target / Math.PI) % 2 !== 0) onFlipped?.();
       drag = null;
     };

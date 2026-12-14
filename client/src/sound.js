@@ -90,15 +90,25 @@ function tone({ at = 0, dur = 0.2, peak = 0.3, attack = 0.005, type = 'sine', fr
 
 // --- Einzelne Geräusche -------------------------------------------------------
 export const sfx = {
-  /** Karte rutscht über den Filz */
+  /** Karte rutscht über den Filz und landet weich (Austeilen) */
   card() {
     if (!ready()) return;
-    noise({ dur: 0.16, peak: 0.25, type: 'bandpass', freq: 3200, freqEnd: 1800, q: 0.8 });
+    // Rutschen: weiches Rauschen, kein harter Anschlag
+    noise({ dur: 0.18, peak: 0.16, attack: 0.03, type: 'bandpass', freq: 1400, freqEnd: 700, q: 0.6 });
+    // Aufliegen: gedämpftes, tiefes "Tapp"
+    noise({ at: 0.17, dur: 0.06, peak: 0.12, attack: 0.008, type: 'lowpass', freq: 500 });
   },
-  /** Karte aufnehmen / umdrehen */
+  /** Karte vom Tisch aufnehmen oder ablegen: leises Papierrascheln */
+  pickup() {
+    if (!ready()) return;
+    noise({ dur: 0.12, peak: 0.1, attack: 0.025, type: 'bandpass', freq: 900, freqEnd: 1700, q: 0.5 });
+    noise({ at: 0.04, dur: 0.1, peak: 0.05, attack: 0.03, type: 'bandpass', freq: 2400, freqEnd: 1600, q: 0.8 });
+  },
+  /** Karte umdrehen: kurzes Luft-"Fwip" */
   flip() {
     if (!ready()) return;
-    noise({ dur: 0.08, peak: 0.3, type: 'highpass', freq: 2500 });
+    noise({ dur: 0.11, peak: 0.16, attack: 0.035, type: 'bandpass', freq: 600, freqEnd: 2200, q: 0.7 });
+    noise({ at: 0.07, dur: 0.08, peak: 0.07, attack: 0.02, type: 'lowpass', freq: 1200, freqEnd: 500 });
   },
   /** Zeiger am Glücksrad schlägt an einen Stift */
   tick() {

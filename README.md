@@ -68,7 +68,7 @@ der Server, alle sehen dieselbe Drehung und am Ende das Gewinnerfeld. Die Liste 
 | `/shrink p2`, `/grow p2`, `/normal p2` | Person schrumpft, wächst oder wird wieder normal (die Sicht dieser Person ändert sich mit) |
 | `/swap p2 p4` | Zwei Personen tauschen die Plätze |
 | `/spotlight p3` | Raum dunkel, Scheinwerfer auf die Person. Aus mit `/spotlight off`, demselben Befehl noch mal oder dem Button „Licht an“ |
-| `/drink p2 p3 p5` | Stellt jeder genannten Person einen Shot hin (max. 3). Trinken ist freiwillig: Shot anklicken oder „Trinken“. Danach schwankt die Sicht 20 Sekunden |
+| `/drink p2 p3 p5` | Stellt jeder genannten Person einen Shot hin (max. 3). Trinken ist freiwillig: Shot anklicken oder „Trinken“. Danach schwankt die Sicht 20 Sekunden mit leichter Übelkeit, und die anderen sehen rote Wangen (mehr Shots = länger und etwas stärker) |
 | `/players` | Nummern anzeigen |
 | `/deal` | Karten (neu) austeilen |
 | `/cards`, `/wheel` | Modus wechseln |

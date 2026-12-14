@@ -58,6 +58,7 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
   const keys = useRef(new Set());
   const sent = useRef({ yaw: 99, pitch: 99, holding: false, zoom: false, at: 0 });
   const zoom = useRef({ wheel: 1, rightHeld: false, current: 1 });
+  const warped = useRef(false);
   const focusRef = useRef(focus);
   focusRef.current = focus;
   const seated = seatAngle != null;
@@ -209,9 +210,21 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
     const fov = THREE.MathUtils.radToDeg(
       2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(baseFov) / 2) / z.current),
     );
-    if (Math.abs(camera.fov - fov) > 0.01) {
-      camera.fov = THREE.MathUtils.damp(camera.fov, fov, seated ? 12 : 4, delta);
+    // Beschwipst: leichte "Übelkeit", das Bild atmet und verzieht sich sanft (mehr Shots = etwas stärker)
+    const drunkLeft = seated ? Math.max(0, drunkUntil - now) : 0;
+    const nausea = Math.min(1, drunkLeft / 3000) * Math.min(1, 0.55 + drunkLeft / 45000);
+    if (Math.abs(camera.fov - fov) > 0.01 || nausea > 0 || warped.current) {
+      if (Math.abs(camera.fov - fov) > 0.01) camera.fov = THREE.MathUtils.damp(camera.fov, fov, seated ? 12 : 4, delta);
       camera.updateProjectionMatrix();
+      warped.current = nausea > 0;
+      if (nausea > 0) {
+        const t = clock.elapsedTime;
+        const e = camera.projectionMatrix.elements;
+        e[0] *= 1 + Math.sin(t * 1.3) * 0.045 * nausea;
+        e[5] *= 1 + Math.sin(t * 1.05 + 1.7) * 0.045 * nausea;
+        e[4] = Math.sin(t * 0.8) * 0.03 * nausea; // leichtes Verziehen (Scherung)
+        camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      }
     }
 
     if (seated) {

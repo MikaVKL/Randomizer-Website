@@ -140,7 +140,7 @@ export default function App() {
       firstHold.current = false;
       return;
     }
-    sfx.flip();
+    sfx.pickup();
   }, [holding]);
   const requestFlip = useCallback(() => {
     if (holding) {
