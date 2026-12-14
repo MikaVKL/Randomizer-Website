@@ -51,8 +51,9 @@ function drawWheel(canvas, entries, highlight) {
   }
   const step = (Math.PI * 2) / n;
   for (let i = 0; i < n; i++) {
-    // Feld i liegt im Uhrzeigersinn ab "oben" (Canvas-Winkel 0 = rechts, daher -π/2)
-    const a0 = -Math.PI / 2 + i * step;
+    // Feld i liegt im Uhrzeigersinn ab "rechts", wo der Zeiger sitzt (Canvas-Winkel 0 = rechts).
+    // So steht der Text des Gewinners am Zeiger immer waagerecht und gut lesbar da.
+    const a0 = i * step;
     ctx.beginPath();
     ctx.moveTo(c, c);
     ctx.arc(c, c, r, a0, a0 + step);
@@ -67,7 +68,7 @@ function drawWheel(canvas, entries, highlight) {
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // Text entlang des Radius, von außen nach innen lesbar
+    // Text entlang des Radius, von der Mitte nach außen lesbar (am Zeiger rechts waagerecht)
     ctx.save();
     ctx.translate(c, c);
     ctx.rotate(a0 + step / 2);
@@ -269,7 +270,7 @@ export default function Wheel({ active, entries, spin }) {
       const peg = Math.floor(angle.current / step);
       if (k > 0 && k < 1 && lastPeg.current !== null && peg !== lastPeg.current) sfx.tick();
       lastPeg.current = peg;
-      pointer.current.rotation.z = -Math.min(0.45, speed * 1.2) * (1 - frac) ** 2;
+      pointer.current.rotation.z = Math.min(0.45, speed * 1.2) * (1 - frac) ** 2;
     } else {
       current.current = null;
       pointer.current.rotation.z = THREE.MathUtils.damp(pointer.current.rotation.z, 0, 10, delta);
@@ -284,7 +285,7 @@ export default function Wheel({ active, entries, spin }) {
     () =>
       Array.from({ length: Math.max(n, 0) }, (_, i) => {
         const a = (i / n) * Math.PI * 2;
-        return [Math.sin(a) * (RADIUS - 0.012), Math.cos(a) * (RADIUS - 0.012)];
+        return [Math.cos(a) * (RADIUS - 0.012), -Math.sin(a) * (RADIUS - 0.012)];
       }),
     [n],
   );
@@ -345,9 +346,9 @@ export default function Wheel({ active, entries, spin }) {
             <sphereGeometry args={[0.025, 16, 10]} />
             <meshStandardMaterial color="#d8433b" roughness={0.3} />
           </mesh>
-          {/* Zeiger oben (dreht sich um seinen Aufhängepunkt) */}
-          <group ref={pointer} position={[0, RADIUS + 0.045, 0.03]}>
-            <mesh position={[0, -0.035, 0]} rotation={[0, 0, Math.PI]}>
+          {/* Zeiger rechts (dreht sich um seinen Aufhängepunkt) */}
+          <group ref={pointer} position={[RADIUS + 0.045, 0, 0.03]}>
+            <mesh position={[-0.035, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
               <coneGeometry args={[0.03, 0.08, 3]} />
               <meshStandardMaterial color="#f4f0e6" roughness={0.35} />
             </mesh>

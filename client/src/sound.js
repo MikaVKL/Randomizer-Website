@@ -106,10 +106,25 @@ export const sfx = {
     tone({ dur: 0.03, peak: 0.12, type: 'square', freq: 1900, freqEnd: 900 });
     noise({ dur: 0.02, peak: 0.12, type: 'highpass', freq: 4000 });
   },
-  /** Tusch für das Ergebnis */
+  /** Ergebnis am Glücksrad: "Ka-Ching" wie eine Registrierkasse, dann glitzernde Glöckchen */
   fanfare() {
     if (!ready()) return;
-    [523, 659, 784, 1047].forEach((f, i) => tone({ at: i * 0.09, dur: i === 3 ? 0.6 : 0.15, peak: 0.16, type: 'triangle', freq: f }));
+    // "Ka": Schublade schlägt an
+    noise({ dur: 0.07, peak: 0.55, type: 'bandpass', freq: 1300, q: 2.5 });
+    tone({ dur: 0.06, peak: 0.25, type: 'square', freq: 220, freqEnd: 120 });
+    // "Ching": Glocke mit unharmonischen Obertönen, klingt lange aus
+    const bell = (at, f, peak) =>
+      [1, 2.76, 5.4, 8.93].forEach((m, i) =>
+        tone({ at, dur: 1.4 / (1 + i * 0.6), peak: peak / (1 + i * 1.3), attack: 0.002, type: 'sine', freq: f * m }),
+      );
+    bell(0.07, 1568, 0.32);
+    bell(0.09, 2093, 0.22);
+    // Münzen klimpern
+    for (let i = 0; i < 9; i++) {
+      tone({ at: 0.12 + i * 0.045 + Math.random() * 0.02, dur: 0.09, peak: 0.07, type: 'sine', freq: 3800 + Math.random() * 3000 });
+    }
+    // Gewinner-Glöckchen nach oben
+    [1047, 1319, 1568, 2093, 2637].forEach((f, i) => bell(0.45 + i * 0.07, f, 0.09));
   },
   /** Rauchwolke */
   poof() {
