@@ -13,7 +13,7 @@ children.push(tunnel);
 
 // Cloudflare vergibt den Link, bevor der Tunnel wirklich verbunden ist. Wer ihn zu früh öffnet,
 // bekommt eine Fehlerseite (und der Browser merkt sich das manchmal eine Weile).
-// Deshalb: erst warten, bis der Tunnel registriert ist, dann den Link selbst prüfen, dann ausgeben.
+// Deshalb: Link sofort zeigen, danach selbst prüfen und melden, ob er erreichbar ist.
 let url = null;
 let registered = false;
 let announced = false;
@@ -25,14 +25,12 @@ function announce(ok) {
   if (announced) return;
   announced = true;
   if (ok) {
-    console.log(`\n${line}\n  Link für deine Freunde (bereit):  ${url}\n${line}\n`);
+    console.log('✓ Link ist erreichbar – deine Freunde können beitreten.\n');
   } else {
     console.log(
-      `\n${line}\n  Link für deine Freunde:  ${url}\n` +
-        `  Achtung: Der Link antwortet von diesem PC aus noch nicht (${lastProblem}).\n` +
-        '  Es wird weiter geprüft. Teste ihn auch am Handy über mobile Daten (WLAN aus).\n' +
-        '  Klappt es gar nicht: Strg + C und "npm.cmd run host" neu starten (gibt einen neuen Link).\n' +
-        `${line}\n`,
+      `Hinweis: Der Link antwortet von diesem PC aus noch nicht (${lastProblem}).\n` +
+        'Es wird weiter geprüft. Teste ihn auch am Handy über mobile Daten (WLAN aus).\n' +
+        'Klappt es gar nicht: Strg + C und "npm.cmd run host" neu starten (gibt einen neuen Link).\n',
     );
     const hints = log.filter((l) => /ERR|error|failed/i.test(l)).slice(-5);
     if (hints.length) console.log('Letzte Meldungen von cloudflared:\n' + hints.join('\n') + '\n');
@@ -62,7 +60,6 @@ async function check() {
 }
 
 async function waitUntilReachable() {
-  console.log('Tunnel verbunden, prüfe den Link …');
   // Kurz warten: Wer den neuen Namen zu früh abfragt, bekommt von manchem DNS-Server minutenlang "unbekannt".
   await new Promise((r) => setTimeout(r, 6000));
   const deadline = Date.now() + 60_000;
@@ -75,7 +72,7 @@ async function waitUntilReachable() {
   for (let i = 0; i < 30; i++) {
     await new Promise((r) => setTimeout(r, 10_000));
     if (await check()) {
-      console.log(`\n${line}\n  Jetzt erreichbar:  ${url}\n${line}\n`);
+      console.log(`✓ Link ist jetzt erreichbar: ${url}\n`);
       return;
     }
   }
@@ -89,7 +86,8 @@ const scan = (chunk) => {
   const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
   if (match && !url) {
     url = match[0];
-    console.log('Tunnel wird aufgebaut …');
+    console.log(`\n${line}\n  Link für deine Freunde:  ${url}\n${line}`);
+    console.log('(Der Link braucht meist 10–30 Sekunden, bis er geht. Wird geprüft …)\n');
     // Falls die Registrierungs-Meldung ausbleibt: nach 20 s trotzdem prüfen
     setTimeout(() => {
       if (!registered) {
