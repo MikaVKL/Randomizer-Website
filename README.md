@@ -118,6 +118,20 @@ Der Link ändert sich bei jedem Start. Schick nur den Link aus dem großen Kaste
 Ohne `cloudflared` übernimmt der Ersatz-Tunnel. Geht auch der nicht, läuft der Tisch nur lokal unter `http://localhost:3000`.
 Im selben WLAN geht auch `http://<deine-PC-IP>:3000`.
 
+### Wenn der Link nicht geht
+
+**Netztest:** `npm.cmd run netztest` prüft in ca. 20 Sekunden DNS, Download, Upload und ob die Tunnelserver erreichbar sind.
+
+**Ngrok einrichten (optional, zuverlässiger):** Läuft dann automatisch als dritter Tunnel mit.
+
+1. Kostenloses Konto anlegen: https://dashboard.ngrok.com/signup
+2. Installieren: `winget install ngrok.ngrok` und danach das Konsolenfenster neu öffnen.
+3. Im Dashboard unter **Your Authtoken** den Schlüssel kopieren und einmalig eintragen:
+   `ngrok config add-authtoken DEIN-SCHLÜSSEL`
+4. Optional, für einen Link, der immer gleich bleibt: Im Dashboard unter **Domains** die kostenlose Domain anlegen und sie (z. B. `irgendwas.ngrok-free.app`) in die Datei `C:\Users\<du>\.impostor-table\ngrok-domain.txt` schreiben.
+
+Beim ersten Öffnen zeigt Ngrok deinen Freunden eine Hinweisseite: einfach auf **Visit Site** klicken.
+
 Die anderen sehen, wohin du schaust, ob du gerade deine Karte in den Händen hältst (natürlich nur die Rückseite)
 und ob du zoomst (Monokel).
 Dafür werden pro Spieler höchstens etwa 10 kleine Updates pro Sekunde gesendet, und nur, wenn sich der Blick ändert

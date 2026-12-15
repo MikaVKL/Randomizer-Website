@@ -1,13 +1,17 @@
 // Startet den Server und zwei Internet-Tunnel gleichzeitig, damit Freunde beitreten können:
 //  1. Cloudflare (Programm "cloudflared", muss installiert sein)
 //  2. Ersatz: localhost.run über "ssh" (ist bei Windows 10/11 schon dabei, nichts zu installieren)
-// Beide Links werden sofort angezeigt. Das Skript prüft sie selbst und hebt den ersten,
+//  3. Optional: Ngrok (kostenloses Konto nötig, siehe README)
+// Alle Links werden sofort angezeigt. Das Skript prüft sie selbst und hebt den ersten,
 // der wirklich funktioniert, groß hervor.
 import { spawn } from 'node:child_process';
 import http from 'node:http';
 import https from 'node:https';
 import dns from 'node:dns';
 import zlib from 'node:zlib';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
 
 const PORT = process.env.PORT || 3000;
 const LOCAL = `127.0.0.1:${PORT}`;
@@ -49,7 +53,7 @@ function get(url, { timeoutMs, publicLookup, gzip }) {
     const chunks = [];
     const req = lib.get(
       url,
-      { lookup, headers: { 'accept-encoding': gzip ? 'gzip' : 'identity', 'user-agent': 'impostor-table-check' } },
+      { lookup, headers: { 'accept-encoding': gzip ? 'gzip' : 'identity', 'user-agent': 'impostor-table-check', 'ngrok-skip-browser-warning': '1' } },
       (res) => {
         res.on('data', (c) => {
           bytes += c.length;
@@ -185,6 +189,10 @@ function startTunnel(t) {
   child.on('exit', async () => {
     children.delete(child);
     if (shuttingDown || t.missing) return;
+    if (t.fatal?.(t.log)) {
+      t.problem = t.fatal(t.log);
+      return;
+    }
     t.url = null;
     t.problem = 'Verbindung beendet';
     if (winner === t) {
@@ -197,6 +205,16 @@ function startTunnel(t) {
     }
   });
 }
+
+// Ngrok (optional): feste Adresse aus ~/.impostor-table/ngrok-domain.txt, falls vorhanden
+const DATA_DIR = process.env.DATA_DIR || path.join(homedir(), '.impostor-table');
+let ngrokDomain = '';
+try {
+  ngrokDomain = readFileSync(path.join(DATA_DIR, 'ngrok-domain.txt'), 'utf8')
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '');
+} catch {}
 
 const knownHosts = process.platform === 'win32' ? 'NUL' : '/dev/null';
 const tunnels = [
@@ -227,9 +245,29 @@ const tunnels = [
     firstCheckDelay: 2000,
     missingText: 'ssh ist nicht vorhanden',
   },
+  {
+    name: 'Ngrok',
+    cmd: 'ngrok',
+    args: () => [
+      'http',
+      LOCAL,
+      '--log', 'stdout',
+      '--log-format', 'logfmt',
+      ...(ngrokDomain ? ['--url', `https://${ngrokDomain}`] : []),
+    ],
+    findUrl: (text) => text.match(/url=(https:\/\/[a-z0-9.-]+)/i)?.[1],
+    firstCheckDelay: 2000,
+    missingText: 'nicht eingerichtet (optional, siehe README)',
+    fatal: (log) =>
+      log.some((l) => /ERR_NGROK_4018|authtoken|authentication failed/i.test(l))
+        ? 'Schlüssel fehlt: ngrok config add-authtoken DEIN-SCHLÜSSEL'
+        : log.some((l) => /ERR_NGROK_(?:320|319|15002)|domain/i.test(l) && /err|fail/i.test(l))
+          ? 'Problem mit der festen Adresse in ngrok-domain.txt'
+          : null,
+  },
 ].map((t) => ({ ...t, url: null, problem: 'noch kein Link', log: [], restarts: 0, missing: false }));
 
-console.log('Starte Internet-Tunnel (Cloudflare und Ersatz localhost.run) …');
+console.log('Starte Internet-Tunnel (Cloudflare, localhost.run und – falls eingerichtet – Ngrok) …');
 for (const t of tunnels) startTunnel(t);
 
 // Nach einer Minute ohne funktionierenden Link: sagen, woran es hängt.
