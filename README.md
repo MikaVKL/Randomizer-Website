@@ -113,7 +113,7 @@ Es liegt nur im Arbeitsspeicher des Servers und ist nach dem Beenden weg.
 | Karte umdrehen (wenn aufgenommen) | Seitlich ziehen, über die Hälfte schnappt sie um | F |
 | Karte wieder ablegen | Doppelklick | Leertaste |
 
-Der Link ändert sich bei jedem Start. Beenden mit `Strg + C`.
+Der Link ändert sich bei jedem Start. Er wird erst angezeigt, wenn der Tunnel wirklich erreichbar ist ("bereit"); das kann bis zu einer Minute dauern. Beenden mit `Strg + C`.
 
 Ohne `cloudflared` läuft der Tisch nur lokal unter `http://localhost:3000`.
 Im selben WLAN geht auch `http://<deine-PC-IP>:3000`.
