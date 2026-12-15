@@ -27,11 +27,11 @@ npm install
 npm run host
 ```
 
-Das baut die Seite, startet den Server und öffnet einen Cloudflare-Tunnel. In der Konsole erscheint:
+Das baut die Seite, startet den Server und öffnet zwei Tunnel gleichzeitig: Cloudflare und als Ersatz localhost.run (über `ssh`, ist bei Windows 10/11 schon dabei). Beide Links stehen sofort in der Konsole. Sobald einer nachweislich funktioniert, erscheint er groß:
 
 ```
 ================================================================
-  Link für deine Freunde:  https://irgendwas-zufaelliges.trycloudflare.com
+  ✓ Link für deine Freunde:  https://irgendwas-zufaelliges.trycloudflare.com
 ================================================================
 ```
 
@@ -113,9 +113,9 @@ Es liegt nur im Arbeitsspeicher des Servers und ist nach dem Beenden weg.
 | Karte umdrehen (wenn aufgenommen) | Seitlich ziehen, über die Hälfte schnappt sie um | F |
 | Karte wieder ablegen | Doppelklick | Leertaste |
 
-Der Link ändert sich bei jedem Start. Er wird erst angezeigt, wenn der Tunnel wirklich erreichbar ist ("bereit"); das kann bis zu einer Minute dauern. Beenden mit `Strg + C`.
+Der Link ändert sich bei jedem Start. Schick nur den Link aus dem großen Kasten weiter. Geht nach einer Minute keiner, nennt die Konsole den Grund. Beenden mit `Strg + C`.
 
-Ohne `cloudflared` läuft der Tisch nur lokal unter `http://localhost:3000`.
+Ohne `cloudflared` übernimmt der Ersatz-Tunnel. Geht auch der nicht, läuft der Tisch nur lokal unter `http://localhost:3000`.
 Im selben WLAN geht auch `http://<deine-PC-IP>:3000`.
 
 Die anderen sehen, wohin du schaust, ob du gerade deine Karte in den Händen hältst (natürlich nur die Rückseite)

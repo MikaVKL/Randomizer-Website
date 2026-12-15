@@ -1,118 +1,154 @@
-// Startet den Server und (falls installiert) einen Cloudflare-Tunnel,
-// damit Freunde über das Internet beitreten können.
+// Startet den Server und zwei Internet-Tunnel gleichzeitig, damit Freunde beitreten können:
+//  1. Cloudflare (Programm "cloudflared", muss installiert sein)
+//  2. Ersatz: localhost.run über "ssh" (ist bei Windows 10/11 schon dabei, nichts zu installieren)
+// Beide Links werden sofort angezeigt. Das Skript prüft sie selbst und hebt den ersten,
+// der wirklich funktioniert, groß hervor.
 import { spawn } from 'node:child_process';
 
 const PORT = process.env.PORT || 3000;
-const children = [];
+const LOCAL = `127.0.0.1:${PORT}`;
+const children = new Set();
+const line = '='.repeat(64);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let shuttingDown = false;
 
 const server = spawn(process.execPath, ['server/index.js'], { stdio: 'inherit', env: { ...process.env, PORT } });
-children.push(server);
+children.add(server);
 
-const tunnel = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${PORT}`]);
-children.push(tunnel);
-
-// Cloudflare vergibt den Link, bevor der Tunnel wirklich verbunden ist. Wer ihn zu früh öffnet,
-// bekommt eine Fehlerseite (und der Browser merkt sich das manchmal eine Weile).
-// Deshalb: Link sofort zeigen, danach selbst prüfen und melden, ob er erreichbar ist.
-let url = null;
-let registered = false;
-let announced = false;
-let lastProblem = '';
-const log = [];
-const line = '='.repeat(64);
-
-function announce(ok) {
-  if (announced) return;
-  announced = true;
-  if (ok) {
-    console.log('✓ Link ist erreichbar – deine Freunde können beitreten.\n');
-  } else {
-    console.log(
-      `Hinweis: Der Link antwortet von diesem PC aus noch nicht (${lastProblem}).\n` +
-        'Es wird weiter geprüft. Teste ihn auch am Handy über mobile Daten (WLAN aus).\n' +
-        'Klappt es gar nicht: Strg + C und "npm.cmd run host" neu starten (gibt einen neuen Link).\n',
-    );
-    const hints = log.filter((l) => /ERR|error|failed/i.test(l)).slice(-5);
-    if (hints.length) console.log('Letzte Meldungen von cloudflared:\n' + hints.join('\n') + '\n');
-  }
-}
+let winner = null; // der Tunnel, dessen Link groß angezeigt wurde
 
 function describe(err) {
   const code = err?.cause?.code ?? err?.code ?? err?.name ?? String(err);
-  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'Name nicht gefunden (DNS) – der Link ist noch nicht bekannt';
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'Name nicht gefunden (DNS)';
   if (code === 'TimeoutError' || code === 'AbortError') return 'keine Antwort (Zeitüberschreitung)';
   if (code === 'ECONNRESET' || code === 'ECONNREFUSED') return `Verbindung abgelehnt (${code})`;
   return code;
 }
 
-async function check() {
+async function reachable(t) {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (res.ok) return true;
-    lastProblem =
-      res.status === 502 || res.status === 530
-        ? `Cloudflare erreicht den Server nicht (HTTP ${res.status})`
+    const res = await fetch(t.url, { signal: AbortSignal.timeout(8000) });
+    // Unsere Seite liefert HTML mit dem Spieltitel; Fehlerseiten der Tunnel-Anbieter nicht.
+    if (res.ok && /Impostor/i.test(await res.text())) return true;
+    t.problem =
+      res.status === 502 || res.status === 503 || res.status === 530
+        ? `Tunnel erreicht den Server nicht (HTTP ${res.status})`
         : `HTTP ${res.status}`;
   } catch (err) {
-    lastProblem = describe(err);
+    t.problem = describe(err);
   }
   return false;
 }
 
-async function waitUntilReachable() {
-  // Kurz warten: Wer den neuen Namen zu früh abfragt, bekommt von manchem DNS-Server minutenlang "unbekannt".
-  await new Promise((r) => setTimeout(r, 6000));
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    if (await check()) return announce(true);
-    await new Promise((r) => setTimeout(r, 3000));
+function declareWinner(t) {
+  if (!winner) {
+    winner = t;
+    console.log(`\n${line}\n  ✓ Link für deine Freunde:  ${t.url}\n${line}`);
+    console.log(`  (über ${t.name} – funktioniert, deine Freunde können beitreten)\n`);
+  } else if (winner !== t) {
+    console.log(`(Der ${t.name}-Link geht jetzt auch: ${t.url})\n`);
   }
-  announce(false);
-  // im Hintergrund weiter prüfen und melden, sobald es geht
-  for (let i = 0; i < 30; i++) {
-    await new Promise((r) => setTimeout(r, 10_000));
-    if (await check()) {
-      console.log(`✓ Link ist jetzt erreichbar: ${url}\n`);
-      return;
-    }
-  }
-  console.log(`Der Link ist nach 5 Minuten immer noch nicht erreichbar (${lastProblem}).`);
 }
 
-const scan = (chunk) => {
-  const text = String(chunk);
-  log.push(...text.split('\n').filter(Boolean));
-  if (log.length > 200) log.splice(0, log.length - 200);
-  const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
-  if (match && !url) {
-    url = match[0];
-    console.log(`\n${line}\n  Link für deine Freunde:  ${url}\n${line}`);
-    console.log('(Der Link braucht meist 10–30 Sekunden, bis er geht. Wird geprüft …)\n');
-    // Falls die Registrierungs-Meldung ausbleibt: nach 20 s trotzdem prüfen
-    setTimeout(() => {
-      if (!registered) {
-        registered = true;
-        waitUntilReachable();
+// Prüft einen frisch gemeldeten Link, bis er geht (oder der Tunnel einen neuen Link bekommt).
+async function watch(t, url) {
+  await sleep(t.firstCheckDelay);
+  for (let i = 0; t.url === url && i < 100; i++) {
+    if (await reachable(t)) return declareWinner(t);
+    await sleep(i < 20 ? 3000 : 10_000);
+  }
+}
+
+function startTunnel(t) {
+  const child = spawn(t.cmd, t.args(), { stdio: ['ignore', 'pipe', 'pipe'] });
+  children.add(child);
+  const scan = (chunk) => {
+    const text = String(chunk);
+    t.log.push(...text.split('\n').filter(Boolean));
+    if (t.log.length > 200) t.log.splice(0, t.log.length - 200);
+    const url = t.findUrl(text);
+    if (url && url !== t.url) {
+      const wasWinner = winner === t;
+      t.url = url;
+      t.problem = 'wird noch geprüft';
+      if (wasWinner) {
+        winner = null;
+        console.log(`\n${t.name} hat einen NEUEN Link vergeben – der alte geht nicht mehr. Wird geprüft …`);
       }
-    }, 20_000);
-  }
-  if (url && !registered && /Registered tunnel connection/i.test(text)) {
-    registered = true;
-    waitUntilReachable();
-  }
-};
-tunnel.stdout.on('data', scan);
-tunnel.stderr.on('data', scan);
-tunnel.on('error', () => {
+      console.log(`${t.name}-Link: ${url}  (wird geprüft …)`);
+      watch(t, url);
+    }
+  };
+  child.stdout.on('data', scan);
+  child.stderr.on('data', scan);
+  child.on('error', () => {
+    t.missing = true;
+    t.problem = t.missingText;
+  });
+  child.on('exit', async () => {
+    children.delete(child);
+    if (shuttingDown || t.missing) return;
+    t.url = null;
+    t.problem = 'Verbindung beendet';
+    if (winner === t) {
+      winner = null;
+      console.log(`\n${t.name}-Tunnel wurde getrennt – starte neu …`);
+    }
+    if (++t.restarts <= 5) {
+      await sleep(5000);
+      if (!shuttingDown) startTunnel(t);
+    }
+  });
+}
+
+const knownHosts = process.platform === 'win32' ? 'NUL' : '/dev/null';
+const tunnels = [
+  {
+    name: 'Cloudflare',
+    cmd: 'cloudflared',
+    args: () => ['tunnel', '--no-autoupdate', '--url', `http://${LOCAL}`],
+    findUrl: (text) => text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/)?.[0],
+    firstCheckDelay: 8000,
+    missingText: 'cloudflared ist nicht installiert (winget install --id Cloudflare.cloudflared)',
+  },
+  {
+    name: 'localhost.run',
+    cmd: 'ssh',
+    args: () => [
+      '-T',
+      '-o', 'StrictHostKeyChecking=no',
+      '-o', `UserKnownHostsFile=${knownHosts}`,
+      '-o', 'ServerAliveInterval=30',
+      '-o', 'ExitOnForwardFailure=yes',
+      '-R', `80:${LOCAL}`,
+      'nokey@localhost.run',
+    ],
+    findUrl: (text) =>
+      text.match(/tunneled with tls termination,\s*(https:\/\/[a-z0-9.-]+)/i)?.[1] ??
+      text.match(/https:\/\/[a-z0-9-]+\.lhr\.life/)?.[0],
+    firstCheckDelay: 2000,
+    missingText: 'ssh ist nicht vorhanden',
+  },
+].map((t) => ({ ...t, url: null, problem: 'noch kein Link', log: [], restarts: 0, missing: false }));
+
+console.log('Starte Internet-Tunnel (Cloudflare und Ersatz) …');
+for (const t of tunnels) startTunnel(t);
+
+// Nach einer Minute ohne funktionierenden Link: sagen, woran es hängt.
+setTimeout(() => {
+  if (winner) return;
+  console.log('\nHinweis: Noch kein Link funktioniert. Es wird weiter geprüft.');
+  for (const t of tunnels) console.log(`  ${t.name}: ${t.url ?? '–'}  (${t.problem})`);
+  const hints = tunnels.flatMap((t) => t.log.filter((l) => /ERR|error|failed|denied/i.test(l)).slice(-3));
+  if (hints.length) console.log('Letzte Fehlermeldungen:\n  ' + hints.join('\n  '));
   console.log(
-    '\n"cloudflared" ist nicht installiert, deshalb läuft der Tisch nur lokal:' +
-      `\n  http://localhost:${PORT}` +
-      '\nInstallation (Windows): winget install --id Cloudflare.cloudflared' +
-      '\nDanach "npm run host" erneut starten.\n',
+    `Lokal geht der Tisch trotzdem: http://localhost:${PORT}\n` +
+      'Klappt es gar nicht: Strg + C und "npm.cmd run host" neu starten.\n',
   );
-});
+}, 60_000);
 
 const shutdown = () => {
+  shuttingDown = true;
   for (const child of children) child.kill();
   process.exit(0);
 };
