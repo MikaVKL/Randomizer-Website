@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { randomInt } from 'node:crypto';
@@ -242,6 +243,8 @@ setInterval(() => {
 // HTTP + Socket.IO
 // ---------------------------------------------------------------------------
 const app = express();
+// Komprimieren: über langsame Tunnel lädt die Seite so ca. 3–4x schneller
+app.use(compression());
 const httpServer = createServer(app);
 const io = new Server(httpServer);
 
@@ -255,6 +258,11 @@ app.get('/face/:code/:playerId', (req, res) => {
 });
 
 if (existsSync(DIST_DIR)) {
+  // Dateien unter /assets haben die Version im Namen → Browser darf sie dauerhaft behalten
+  app.use(
+    '/assets',
+    express.static(path.join(DIST_DIR, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }),
+  );
   app.use(express.static(DIST_DIR));
   app.use((_req, res) => res.sendFile(path.join(DIST_DIR, 'index.html')));
 } else {

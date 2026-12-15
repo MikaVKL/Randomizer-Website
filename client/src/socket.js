@@ -1,6 +1,7 @@
 import { io } from 'socket.io-client';
 
-export const socket = io();
+// Direkt WebSocket: Polling hängt über manche Tunnel (localhost.run, Cloudflare) fest
+export const socket = io({ transports: ['websocket', 'polling'] });
 
 export function emitWithAck(event, payload) {
   return new Promise((resolve) => {
