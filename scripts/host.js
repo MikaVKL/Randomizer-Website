@@ -8,7 +8,7 @@ const children = [];
 const server = spawn(process.execPath, ['server/index.js'], { stdio: 'inherit', env: { ...process.env, PORT } });
 children.push(server);
 
-const tunnel = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://localhost:${PORT}`]);
+const tunnel = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${PORT}`]);
 children.push(tunnel);
 
 // Cloudflare vergibt den Link, bevor der Tunnel wirklich verbunden ist. Wer ihn zu früh öffnet,
@@ -17,6 +17,7 @@ children.push(tunnel);
 let url = null;
 let registered = false;
 let announced = false;
+let lastProblem = '';
 const log = [];
 const line = '='.repeat(64);
 
@@ -28,7 +29,8 @@ function announce(ok) {
   } else {
     console.log(
       `\n${line}\n  Link für deine Freunde:  ${url}\n` +
-        '  Achtung: Der Link antwortet noch nicht. Ein paar Sekunden warten und dann öffnen.\n' +
+        `  Achtung: Der Link antwortet von diesem PC aus noch nicht (${lastProblem}).\n` +
+        '  Es wird weiter geprüft. Teste ihn auch am Handy über mobile Daten (WLAN aus).\n' +
         '  Klappt es gar nicht: Strg + C und "npm.cmd run host" neu starten (gibt einen neuen Link).\n' +
         `${line}\n`,
     );
@@ -37,19 +39,47 @@ function announce(ok) {
   }
 }
 
+function describe(err) {
+  const code = err?.cause?.code ?? err?.code ?? err?.name ?? String(err);
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'Name nicht gefunden (DNS) – der Link ist noch nicht bekannt';
+  if (code === 'TimeoutError' || code === 'AbortError') return 'keine Antwort (Zeitüberschreitung)';
+  if (code === 'ECONNRESET' || code === 'ECONNREFUSED') return `Verbindung abgelehnt (${code})`;
+  return code;
+}
+
+async function check() {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (res.ok) return true;
+    lastProblem =
+      res.status === 502 || res.status === 530
+        ? `Cloudflare erreicht den Server nicht (HTTP ${res.status})`
+        : `HTTP ${res.status}`;
+  } catch (err) {
+    lastProblem = describe(err);
+  }
+  return false;
+}
+
 async function waitUntilReachable() {
   console.log('Tunnel verbunden, prüfe den Link …');
+  // Kurz warten: Wer den neuen Namen zu früh abfragt, bekommt von manchem DNS-Server minutenlang "unbekannt".
+  await new Promise((r) => setTimeout(r, 6000));
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
-      if (res.ok) return announce(true);
-    } catch {
-      // noch nicht erreichbar
-    }
-    await new Promise((r) => setTimeout(r, 2000));
+    if (await check()) return announce(true);
+    await new Promise((r) => setTimeout(r, 3000));
   }
   announce(false);
+  // im Hintergrund weiter prüfen und melden, sobald es geht
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 10_000));
+    if (await check()) {
+      console.log(`\n${line}\n  Jetzt erreichbar:  ${url}\n${line}\n`);
+      return;
+    }
+  }
+  console.log(`Der Link ist nach 5 Minuten immer noch nicht erreichbar (${lastProblem}).`);
 }
 
 const scan = (chunk) => {
