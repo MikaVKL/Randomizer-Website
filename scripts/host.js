@@ -4,6 +4,10 @@
 // Beide Links werden sofort angezeigt. Das Skript prüft sie selbst und hebt den ersten,
 // der wirklich funktioniert, groß hervor.
 import { spawn } from 'node:child_process';
+import http from 'node:http';
+import https from 'node:https';
+import dns from 'node:dns';
+import zlib from 'node:zlib';
 
 const PORT = process.env.PORT || 3000;
 const LOCAL = `127.0.0.1:${PORT}`;
@@ -17,26 +21,81 @@ children.add(server);
 
 let winner = null; // der Tunnel, dessen Link groß angezeigt wurde
 
+// Öffentlicher DNS (Cloudflare/Google): Manche Router kennen neue trycloudflare-Namen nicht,
+// obwohl der Link für alle anderen längst funktioniert.
+const publicDns = new dns.promises.Resolver();
+publicDns.setServers(['1.1.1.1', '8.8.8.8']);
+
 function describe(err) {
-  const code = String(err?.cause?.code ?? err?.code ?? err?.name ?? err);
-  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'Name nicht gefunden (DNS)';
-  if (['TimeoutError', 'AbortError', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', '10060'].includes(code)) return 'keine Antwort (Zeitüberschreitung)';
+  const code = String(err?.code ?? err?.cause?.code ?? err?.name ?? err);
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENODATA') return 'Name nicht gefunden (DNS)';
+  if (['TIMEOUT', 'ETIMEDOUT', 'TimeoutError', '10060'].includes(code)) return 'keine Antwort (Zeitüberschreitung)';
   if (code === 'ECONNRESET' || code === 'ECONNREFUSED') return `Verbindung abgelehnt (${code})`;
   return code;
 }
 
+// Lädt eine Adresse komplett. Mit publicDns wird der Name über 1.1.1.1 aufgelöst statt über den Router.
+function get(url, { timeoutMs, publicLookup, gzip }) {
+  return new Promise((resolve, reject) => {
+    const lib = url.startsWith('http:') ? http : https;
+    const lookup = publicLookup
+      ? (host, opts, cb) =>
+          publicDns.resolve4(host).then(
+            (ips) => (opts?.all ? cb(null, ips.map((address) => ({ address, family: 4 }))) : cb(null, ips[0], 4)),
+            (err) => cb(err),
+          )
+      : undefined;
+    let bytes = 0;
+    const chunks = [];
+    const req = lib.get(
+      url,
+      { lookup, headers: { 'accept-encoding': gzip ? 'gzip' : 'identity', 'user-agent': 'impostor-table-check' } },
+      (res) => {
+        res.on('data', (c) => {
+          bytes += c.length;
+          chunks.push(c);
+        });
+        res.on('end', () => {
+          clearTimeout(timer);
+          let body = Buffer.concat(chunks);
+          if (res.headers['content-encoding'] === 'gzip') {
+            try {
+              body = zlib.gunzipSync(body);
+            } catch {}
+          }
+          resolve({ status: res.statusCode, text: body.toString('utf8'), bytes });
+        });
+        res.on('error', () => {});
+      },
+    );
+    const timer = setTimeout(() => {
+      const err = new Error('timeout');
+      err.code = 'TIMEOUT';
+      err.bytes = bytes;
+      req.destroy(err);
+    }, timeoutMs);
+    req.on('error', (err) => {
+      clearTimeout(timer);
+      err.bytes ??= bytes;
+      reject(err);
+    });
+  });
+}
+
 async function reachable(t) {
+  let step = 'Startseite';
   try {
-    const res = await fetch(t.url, { signal: AbortSignal.timeout(8000) });
-    const html = res.ok ? await res.text() : '';
+    const opts = { publicLookup: t.publicDns };
+    const page = await get(t.url, { ...opts, timeoutMs: 10_000 });
     // Unsere Seite liefert HTML mit dem Spieltitel; Fehlerseiten der Tunnel-Anbieter nicht.
-    if (res.ok && /Impostor/i.test(html)) {
+    if (page.status === 200 && /Impostor/i.test(page.text)) {
       // Erst wenn auch die große Spieldatei komplett durchkommt, taugt der Tunnel wirklich.
-      const asset = html.match(/\/assets\/[^"']+\.js/)?.[0];
+      const asset = page.text.match(/\/assets\/[^"']+\.js/)?.[0];
       if (!asset) return true;
+      step = 'Spieldatei';
       const started = Date.now();
-      const js = await fetch(new URL(asset, t.url), { signal: AbortSignal.timeout(30_000) });
-      if (js.ok && (await js.arrayBuffer()).byteLength > 100_000) {
+      const js = await get(new URL(asset, t.url).href, { ...opts, timeoutMs: 45_000, gzip: true });
+      if (js.status === 200 && js.bytes > 100_000) {
         t.loadSeconds = ((Date.now() - started) / 1000).toFixed(1);
         return true;
       }
@@ -44,12 +103,21 @@ async function reachable(t) {
       return false;
     }
     t.problem =
-      res.status === 502 || res.status === 503 || res.status === 530
-        ? `Tunnel erreicht den Server nicht (HTTP ${res.status})`
-        : `HTTP ${res.status}`;
+      page.status === 502 || page.status === 503 || page.status === 530
+        ? `Tunnel erreicht den Server nicht (HTTP ${page.status})`
+        : `HTTP ${page.status}`;
   } catch (err) {
     t.problem = describe(err);
-    if (t.problem.startsWith('keine Antwort')) t.problem += ' – Tunnel zu langsam oder hängt';
+    if (t.problem.startsWith('Name nicht gefunden') && !t.publicDns) {
+      // Router kennt den Namen nicht → ab jetzt über öffentlichen DNS prüfen
+      t.publicDns = true;
+      t.problem += ' – dein Router kennt den Namen nicht, prüfe über 1.1.1.1';
+    } else if (t.problem.startsWith('Name nicht gefunden')) {
+      t.problem += ' – auch nicht über 1.1.1.1, der Tunnel ist bei Cloudflare nicht angekommen';
+    } else if (t.problem.startsWith('keine Antwort')) {
+      const kb = Math.round((err.bytes ?? 0) / 1024);
+      t.problem += step === 'Spieldatei' ? ` – Tunnel zu langsam (nur ${kb} KB in 45 s)` : ' – Tunnel hängt';
+    }
   }
   return false;
 }
@@ -58,7 +126,14 @@ function declareWinner(t) {
   if (!winner) {
     winner = t;
     console.log(`\n${line}\n  ✓ Link für deine Freunde:  ${t.url}\n${line}`);
-    console.log(`  (über ${t.name} – getestet, Spiel lädt in ${t.loadSeconds ?? '?'} s)\n`);
+    console.log(`  (über ${t.name} – getestet, Spiel lädt in ${t.loadSeconds ?? '?'} s)`);
+    if (t.publicDns) {
+      console.log(
+        '  Achtung: Nur DEIN Router kennt diesen Link (noch) nicht – bei deinen Freunden geht er.\n' +
+          `  Du selbst spielst einfach über http://localhost:${PORT}`,
+      );
+    }
+    console.log('');
   } else if (winner !== t) {
     console.log(`(Der ${t.name}-Link geht jetzt auch, lädt in ${t.loadSeconds ?? '?'} s: ${t.url})\n`);
   }
