@@ -239,6 +239,13 @@ setTimeout(() => {
   for (const t of tunnels) console.log(`  ${t.name}: ${t.url ?? '–'}  (${t.problem})`);
   const hints = tunnels.flatMap((t) => t.log.filter((l) => /ERR|error|failed|denied/i.test(l)).slice(-3));
   if (hints.length) console.log('Letzte Fehlermeldungen:\n  ' + hints.join('\n  '));
+  if (tunnels[0].log.some((l) => /status 429/.test(l))) {
+    console.log(
+      '\nCloudflare sagt "429 = zu viele Anfragen": Nach vielen Neustarts sperrt Cloudflare die\n' +
+        'Gratis-Tunnel für deinen Anschluss eine Weile. Lass das Programm einfach laufen oder\n' +
+        'starte erst in etwa einer Stunde neu – jeder Neustart verlängert die Sperre.',
+    );
+  }
   console.log(
     `Lokal geht der Tisch trotzdem: http://localhost:${PORT}\n` +
       'Klappt es gar nicht: Strg + C und "npm.cmd run host" neu starten.\n',
