@@ -1,6 +1,6 @@
 // Startet den Server und zwei Internet-Tunnel gleichzeitig, damit Freunde beitreten können:
 //  1. Cloudflare (Programm "cloudflared", muss installiert sein)
-//  2. Ersatz: localhost.run über "ssh" (ist bei Windows 10/11 schon dabei, nichts zu installieren)
+//  2./3. Ersatz: localhost.run und Pinggy über "ssh" (ist bei Windows 10/11 schon dabei)
 // Beide Links werden sofort angezeigt. Das Skript prüft sie selbst und hebt den ersten,
 // der wirklich funktioniert, groß hervor.
 import { spawn } from 'node:child_process';
@@ -28,14 +28,28 @@ function describe(err) {
 async function reachable(t) {
   try {
     const res = await fetch(t.url, { signal: AbortSignal.timeout(8000) });
+    const html = res.ok ? await res.text() : '';
     // Unsere Seite liefert HTML mit dem Spieltitel; Fehlerseiten der Tunnel-Anbieter nicht.
-    if (res.ok && /Impostor/i.test(await res.text())) return true;
+    if (res.ok && /Impostor/i.test(html)) {
+      // Erst wenn auch die große Spieldatei komplett durchkommt, taugt der Tunnel wirklich.
+      const asset = html.match(/\/assets\/[^"']+\.js/)?.[0];
+      if (!asset) return true;
+      const started = Date.now();
+      const js = await fetch(new URL(asset, t.url), { signal: AbortSignal.timeout(30_000) });
+      if (js.ok && (await js.arrayBuffer()).byteLength > 100_000) {
+        t.loadSeconds = ((Date.now() - started) / 1000).toFixed(1);
+        return true;
+      }
+      t.problem = `Startseite geht, Spieldatei nicht (HTTP ${js.status})`;
+      return false;
+    }
     t.problem =
       res.status === 502 || res.status === 503 || res.status === 530
         ? `Tunnel erreicht den Server nicht (HTTP ${res.status})`
         : `HTTP ${res.status}`;
   } catch (err) {
     t.problem = describe(err);
+    if (t.problem.startsWith('keine Antwort')) t.problem += ' – Tunnel zu langsam oder hängt';
   }
   return false;
 }
@@ -44,9 +58,9 @@ function declareWinner(t) {
   if (!winner) {
     winner = t;
     console.log(`\n${line}\n  ✓ Link für deine Freunde:  ${t.url}\n${line}`);
-    console.log(`  (über ${t.name} – funktioniert, deine Freunde können beitreten)\n`);
+    console.log(`  (über ${t.name} – getestet, Spiel lädt in ${t.loadSeconds ?? '?'} s)\n`);
   } else if (winner !== t) {
-    console.log(`(Der ${t.name}-Link geht jetzt auch: ${t.url})\n`);
+    console.log(`(Der ${t.name}-Link geht jetzt auch, lädt in ${t.loadSeconds ?? '?'} s: ${t.url})\n`);
   }
 }
 
@@ -60,7 +74,9 @@ async function watch(t, url) {
 }
 
 function startTunnel(t) {
-  const child = spawn(t.cmd, t.args(), { stdio: ['ignore', 'pipe', 'pipe'] });
+  // stdin offen lassen: bei ssh-Tunneln gilt ein geschlossenes stdin sonst als 'Nutzer weg'
+  const child = spawn(t.cmd, t.args(), { stdio: ['pipe', 'pipe', 'pipe'] });
+  child.stdin.on('error', () => {});
   children.add(child);
   const scan = (chunk) => {
     const text = String(chunk);
@@ -129,9 +145,25 @@ const tunnels = [
     firstCheckDelay: 2000,
     missingText: 'ssh ist nicht vorhanden',
   },
+  {
+    name: 'Pinggy',
+    cmd: 'ssh',
+    args: () => [
+      '-T',
+      '-p', '443',
+      '-o', 'StrictHostKeyChecking=no',
+      '-o', `UserKnownHostsFile=${knownHosts}`,
+      '-o', 'ServerAliveInterval=30',
+      '-R', `0:${LOCAL}`,
+      'a.pinggy.io',
+    ],
+    findUrl: (text) => text.match(/https:\/\/[a-z0-9-]+\.[a-z]\.free\.pinggy\.(?:link|online)/)?.[0],
+    firstCheckDelay: 2000,
+    missingText: 'ssh ist nicht vorhanden',
+  },
 ].map((t) => ({ ...t, url: null, problem: 'noch kein Link', log: [], restarts: 0, missing: false }));
 
-console.log('Starte Internet-Tunnel (Cloudflare und Ersatz) …');
+console.log('Starte Internet-Tunnel (Cloudflare, localhost.run, Pinggy) …');
 for (const t of tunnels) startTunnel(t);
 
 // Nach einer Minute ohne funktionierenden Link: sagen, woran es hängt.
