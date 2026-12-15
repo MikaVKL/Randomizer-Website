@@ -1,0 +1,15 @@
+# Render-Konfiguration ("Blueprint"): Render liest diese Datei und richtet alles selbst ein.
+# Bei jedem Push auf den Branch baut Render die Seite neu und startet sie.
+services:
+  - type: web
+    name: impostor-table
+    runtime: node
+    plan: free
+    branch: claude/bold-dirac-b9bjpo
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

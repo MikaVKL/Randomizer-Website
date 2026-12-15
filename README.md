@@ -4,6 +4,20 @@ Ein 3D-Randomizer für Impostor-Runden mit Freunden: Alle setzen sich an einen B
 ein Spielzeugfigur-Dealer teilt Karten aus, und jeder sieht nur seine eigene Rolle.
 Erstes Kartenset: **Nuclear Nightmare**.
 
+
+## Immer online (empfohlen): Render
+
+Damit läuft der Tisch dauerhaft im Internet unter einem festen Link, ganz ohne deinen PC.
+
+1. Auf https://render.com mit **„Sign up with GitHub“** anmelden (kostenlos).
+2. Oben **New +** → **Blueprint** wählen, das Repo **Randomizer-Website** auswählen und auf **Apply** klicken.
+3. Nach ein paar Minuten ist der Tisch unter `https://impostor-table-….onrender.com` erreichbar. Diesen Link einfach an alle schicken.
+
+Gut zu wissen:
+- Jede Änderung im Repo wird automatisch übernommen (nach ca. 3–5 Minuten).
+- Der kostenlose Server schläft nach 15 Minuten ohne Besucher ein. Der erste Aufruf danach dauert ca. 1 Minute, dann läuft alles normal.
+- Selbst bearbeitete Kartensets werden beim Einschlafen auf die Vorlagen zurückgesetzt.
+
 ## Voraussetzungen
 
 - [Node.js](https://nodejs.org) ab Version 20
