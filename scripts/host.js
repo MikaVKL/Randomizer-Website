@@ -1,6 +1,6 @@
 // Startet den Server und zwei Internet-Tunnel gleichzeitig, damit Freunde beitreten können:
 //  1. Cloudflare (Programm "cloudflared", muss installiert sein)
-//  2./3. Ersatz: localhost.run und Pinggy über "ssh" (ist bei Windows 10/11 schon dabei)
+//  2. Ersatz: localhost.run über "ssh" (ist bei Windows 10/11 schon dabei, nichts zu installieren)
 // Beide Links werden sofort angezeigt. Das Skript prüft sie selbst und hebt den ersten,
 // der wirklich funktioniert, groß hervor.
 import { spawn } from 'node:child_process';
@@ -18,9 +18,9 @@ children.add(server);
 let winner = null; // der Tunnel, dessen Link groß angezeigt wurde
 
 function describe(err) {
-  const code = err?.cause?.code ?? err?.code ?? err?.name ?? String(err);
+  const code = String(err?.cause?.code ?? err?.code ?? err?.name ?? err);
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'Name nicht gefunden (DNS)';
-  if (code === 'TimeoutError' || code === 'AbortError') return 'keine Antwort (Zeitüberschreitung)';
+  if (['TimeoutError', 'AbortError', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', '10060'].includes(code)) return 'keine Antwort (Zeitüberschreitung)';
   if (code === 'ECONNRESET' || code === 'ECONNREFUSED') return `Verbindung abgelehnt (${code})`;
   return code;
 }
@@ -68,7 +68,13 @@ function declareWinner(t) {
 async function watch(t, url) {
   await sleep(t.firstCheckDelay);
   for (let i = 0; t.url === url && i < 100; i++) {
-    if (await reachable(t)) return declareWinner(t);
+    let ok = false;
+    try {
+      ok = await reachable(t);
+    } catch (err) {
+      t.problem = `Prüfung fehlgeschlagen (${err?.message ?? err})`; // nie das ganze Skript abstürzen lassen
+    }
+    if (ok) return declareWinner(t);
     await sleep(i < 20 ? 3000 : 10_000);
   }
 }
@@ -136,6 +142,7 @@ const tunnels = [
       '-o', `UserKnownHostsFile=${knownHosts}`,
       '-o', 'ServerAliveInterval=30',
       '-o', 'ExitOnForwardFailure=yes',
+      '-o', 'BatchMode=yes', // nie nach einem Passwort fragen (würde das Fenster blockieren)
       '-R', `80:${LOCAL}`,
       'nokey@localhost.run',
     ],
@@ -145,25 +152,9 @@ const tunnels = [
     firstCheckDelay: 2000,
     missingText: 'ssh ist nicht vorhanden',
   },
-  {
-    name: 'Pinggy',
-    cmd: 'ssh',
-    args: () => [
-      '-T',
-      '-p', '443',
-      '-o', 'StrictHostKeyChecking=no',
-      '-o', `UserKnownHostsFile=${knownHosts}`,
-      '-o', 'ServerAliveInterval=30',
-      '-R', `0:${LOCAL}`,
-      'a.pinggy.io',
-    ],
-    findUrl: (text) => text.match(/https:\/\/[a-z0-9-]+\.[a-z]\.free\.pinggy\.(?:link|online)/)?.[0],
-    firstCheckDelay: 2000,
-    missingText: 'ssh ist nicht vorhanden',
-  },
 ].map((t) => ({ ...t, url: null, problem: 'noch kein Link', log: [], restarts: 0, missing: false }));
 
-console.log('Starte Internet-Tunnel (Cloudflare, localhost.run, Pinggy) …');
+console.log('Starte Internet-Tunnel (Cloudflare und Ersatz localhost.run) …');
 for (const t of tunnels) startTunnel(t);
 
 // Nach einer Minute ohne funktionierenden Link: sagen, woran es hängt.

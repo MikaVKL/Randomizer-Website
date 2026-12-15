@@ -27,7 +27,7 @@ npm install
 npm run host
 ```
 
-Das baut die Seite, startet den Server und öffnet drei Tunnel gleichzeitig: Cloudflare und als Ersatz localhost.run und Pinggy (über `ssh`, ist bei Windows 10/11 schon dabei). Das Skript testet jeden Link samt Spieldatei. Beide Links stehen sofort in der Konsole. Sobald einer nachweislich funktioniert, erscheint er groß:
+Das baut die Seite, startet den Server und öffnet zwei Tunnel gleichzeitig: Cloudflare und als Ersatz localhost.run (über `ssh`, ist bei Windows 10/11 schon dabei). Das Skript testet jeden Link samt Spieldatei. Beide Links stehen sofort in der Konsole. Sobald einer nachweislich funktioniert, erscheint er groß:
 
 ```
 ================================================================
