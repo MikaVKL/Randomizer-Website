@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { socket, emitWithAck } from '../socket.js';
-import { ACTION_LABEL, STREET_LABEL, cardUrl, fmt, handLabel } from '../poker.js';
+import { ACTION_LABEL, STREET_LABEL, cardUrl, fmt, handLabel, handRank } from '../poker.js';
 import { sfx } from '../sound.js';
 
 const TURN_MS = 30_000;
@@ -65,6 +65,22 @@ export function PokerControls({ room, playerId, hole, isHost, setError }) {
   };
 
   const label = myCards ? handLabel(myCards, hand?.board ?? []) : '';
+  // Starke Hand getroffen (ab Straße): kurzer Glanz um die eigenen Karten, nur für einen selbst
+  const rank = myCards && mySeat && !mySeat.folded ? handRank(myCards, hand?.board ?? []) : 0;
+  const [shine, setShine] = useState(0);
+  const bestRank = useRef({ handNo: null, rank: 0 });
+  useEffect(() => {
+    if (bestRank.current.handNo !== pk.handNo) bestRank.current = { handNo: pk.handNo, rank: 0 };
+    if (rank >= 4 && rank > bestRank.current.rank) {
+      sfx.strongHand();
+      setShine(rank);
+      const t = setTimeout(() => setShine(0), 2600);
+      bestRank.current.rank = rank;
+      return () => clearTimeout(t);
+    }
+    bestRank.current.rank = Math.max(bestRank.current.rank, rank);
+    return undefined;
+  }, [rank, pk.handNo]);
   const left = live && hand.toActId ? Math.max(0, deadline - now) : 0;
 
   let status;
@@ -101,7 +117,7 @@ export function PokerControls({ room, playerId, hole, isHost, setError }) {
 
       <div className="poker-main">
       {myCards && mySeat && (
-        <div className={`my-hand ${mySeat.folded ? 'folded' : ''}`}>
+        <div className={`my-hand ${mySeat.folded ? 'folded' : ''} ${shine ? 'shine' : ''} ${shine >= 6 ? 'epic' : ''}`}>
           {myCards.map((c) => (
             <img key={c} src={cardUrl(c)} alt={c} draggable={false} />
           ))}

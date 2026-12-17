@@ -40,6 +40,13 @@ export function handLabel(hole, board = []) {
   return bestHand([...hole, ...board]).name;
 }
 
+/** Kategorie der besten Hand (0 = Höchste Karte … 9 = Royal Flush), ab dem Flop. */
+export function handRank(hole, board = []) {
+  if (!hole || hole.length < 2) return 0;
+  if (board.length < 3) return hole[0][0] === hole[1][0] ? 1 : 0;
+  return bestHand([...hole, ...board]).score[0];
+}
+
 export const ACTION_LABEL = {
   fold: 'passt',
   check: 'checkt',

@@ -165,6 +165,24 @@ export const sfx = {
       noise({ at: 0.1 + Math.random() * 0.7, dur: 0.03, peak: 0.12 + Math.random() * 0.1, type: 'highpass', freq: 3000 }); // Knistern
     }
   },
+  /** Eigene Rolle aufgedeckt: Impostor = tiefer Schlag mit Dissonanz, unschuldig = heller Akkord */
+  reveal(impostor) {
+    if (!ready()) return;
+    if (impostor) {
+      tone({ dur: 0.9, peak: 0.55, attack: 0.003, type: 'sine', freq: 90, freqEnd: 32 });
+      noise({ dur: 0.9, peak: 0.35, type: 'lowpass', freq: 700, freqEnd: 80 });
+      [146.8, 155.6, 207.7].forEach((f) => tone({ at: 0.04, dur: 1.3, peak: 0.08, attack: 0.02, type: 'sawtooth', freq: f }));
+    } else {
+      [523, 659, 784, 1047].forEach((f, i) => tone({ at: i * 0.06, dur: 1.1, peak: 0.08, attack: 0.01, freq: f }));
+      noise({ dur: 0.6, peak: 0.05, type: 'highpass', freq: 6000, attack: 0.05 });
+    }
+  },
+  /** Starke Poker-Hand getroffen (nur man selbst hört es) */
+  strongHand() {
+    if (!ready()) return;
+    [784, 988, 1175, 1568].forEach((f, i) => tone({ at: i * 0.07, dur: 0.5, peak: 0.07, type: 'triangle', freq: f }));
+    for (let i = 0; i < 10; i++) tone({ at: 0.25 + i * 0.05, dur: 0.12, peak: 0.03, freq: 3000 + Math.random() * 2500 });
+  },
   /** Rauchwolke */
   poof() {
     if (!ready()) return;

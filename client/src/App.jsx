@@ -153,6 +153,17 @@ export default function App() {
     }
   }, [holding]);
   const onFlipped = useCallback(() => setFlippedOnce(true), []);
+  // Große Aufdeck-Show beim ersten Umdrehen der eigenen Karte (sieht nur man selbst)
+  const [reveal, setReveal] = useState(null);
+  useEffect(() => {
+    if (!flippedOnce || !myCard) return undefined;
+    const impostor = myCard.role === 'impostor';
+    setReveal({ impostor, key: performance.now() });
+    sfx.reveal(impostor);
+    const t = setTimeout(() => setReveal(null), 2600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flippedOnce]);
 
   const isHost = !!room && room.hostId === playerId && !kicked;
   // Leertaste: Karte holen/ablegen, F: umdrehen, ^: Konsole (nur Host)
@@ -221,6 +232,11 @@ export default function App() {
   return (
     <>
       <Toast />
+      {reveal && (
+        <div key={reveal.key} className={`reveal-fx ${reveal.impostor ? 'impostor' : 'innocent'}`}>
+          <div className="reveal-word">{reveal.impostor ? 'Impostor' : 'Unschuldig'}</div>
+        </div>
+      )}
       <Scene
         room={room}
         playerId={playerId}
