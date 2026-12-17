@@ -542,8 +542,8 @@ export default function PokerTable({ poker, hole, playerId, angleOf, dealStart, 
   const potPos = seatPoint(myAngle, BOARD_R + 0.05, 2.6 * BOARD_GAP * BOARD_SCALE);
   const toActSeat = hand.toActId ? seats.find((s) => s.id === hand.toActId) : null;
   const toActAngle = toActSeat ? angleOf.get(toActSeat.id) : undefined;
-  const turnKey = `${poker.handNo}:${hand.toActId}:${hand.pot}:${hand.street}`;
-  if (deadlineRef.current.key !== turnKey) deadlineRef.current = { key: turnKey, at: performance.now() + hand.turnMs };
+  const turnKey = `${poker.handNo}:${hand.toActId}:${hand.pot}:${hand.street}:${hand.turnMs == null}`;
+  if (deadlineRef.current.key !== turnKey) deadlineRef.current = { key: turnKey, at: hand.turnMs != null ? performance.now() + hand.turnMs : 0 };
   const sumBets = seats.reduce((s, x) => s + x.bet, 0);
   const potShown = result ? (paid ? 0 : hand.pot) : hand.pot - sumBets;
 

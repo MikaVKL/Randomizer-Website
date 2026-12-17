@@ -247,7 +247,7 @@ button.active { border-color: var(--gold); }
 .volume { position: relative; }
 .volume-panel {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: flex; gap: 8px; align-items: center;
-  padding: 8px 10px; white-space: nowrap;
+  padding: 8px 10px; white-space: nowrap; flex-wrap: wrap; max-width: 330px; justify-content: flex-end;
 }
 .volume-panel input { width: 120px; padding: 0; accent-color: var(--gold); }
 
@@ -386,3 +386,24 @@ button.active { border-color: var(--gold); }
 
 .showdown-label { padding: 3px 10px; border-radius: 10px; background: rgba(10, 8, 20, 0.8); color: #e8e6f5; font: 600 13px system-ui, sans-serif; white-space: nowrap; pointer-events: none; border: 1px solid rgba(185, 189, 240, 0.35); }
 .showdown-label.win { color: #1a1300; background: #ffd36b; border-color: #fff0b8; box-shadow: 0 0 14px rgba(255, 211, 107, 0.6); }
+
+/* Ziegelstein-Gag */
+.brick-layer { position: fixed; inset: 0; z-index: 900; pointer-events: none; overflow: hidden; }
+.brick-img { position: absolute; width: min(46vw, 520px); transform: translate(-50%, -50%) scale(0.04); filter: drop-shadow(0 30px 40px rgba(0, 0, 0, 0.55)); }
+.brick-cracks { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; animation: brick-cracks 2s ease-out both; }
+.brick-cracks .crack { fill: none; stroke: rgba(240, 248, 255, 0.85); stroke-width: 0.18; vector-effect: non-scaling-stroke; stroke-width: 1.6px; }
+.brick-cracks .crack-shadow { fill: none; stroke: rgba(0, 0, 0, 0.55); vector-effect: non-scaling-stroke; stroke-width: 3.5px; transform: translate(0.12px, 0.18px); }
+@keyframes brick-cracks { 0% { opacity: 0; } 2% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes brick-shake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-9px, 6px); }
+  40% { transform: translate(8px, -7px); }
+  60% { transform: translate(-6px, -4px); }
+  80% { transform: translate(4px, 5px); }
+}
+body.brick-shake #root { animation: brick-shake 0.42s ease-out; }
+.custom-music { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; width: 100%; }
+.custom-music .button-like { color: var(--text); cursor: pointer; border-radius: 8px; padding: 5px 10px; font-size: 0.85rem; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.06); }
+.custom-music .button-like:hover { filter: brightness(1.2); }
+.custom-music .custom-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; font-size: 0.8rem; }
+.custom-music .custom-hint { width: 100%; text-align: right; font-size: 0.72rem; }

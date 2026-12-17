@@ -3,7 +3,7 @@ import { socket, emitWithAck } from '../socket.js';
 import DeckEditor from './DeckEditor.jsx';
 import { numberedPlayers } from './Console.jsx';
 import { spinElapsed } from '../wheelClock.js';
-import { getMusicOn, getVolume, onMusic, onVolume, setMusicOn, setVolume, wantMusic } from '../sound.js';
+import { getCustomMusic, getMusicOn, getVolume, onCustomMusic, onMusic, onVolume, setCustomMusic, setMusicOn, setVolume, wantMusic } from '../sound.js';
 import { PokerControls, PokerFeed, PokerPlayerTag, PokerResult } from './PokerPanel.jsx';
 
 /** Lautsprecher-Knopf mit Regler. */
@@ -11,6 +11,8 @@ function VolumeControl() {
   const [volume, setV] = useState(getVolume);
   const [open, setOpen] = useState(false);
   const [music, setMusic] = useState(getMusicOn);
+  const [custom, setCustom] = useState(getCustomMusic);
+  useEffect(() => onCustomMusic(setCustom), []);
   const before = useRef(0.6);
   useEffect(() => onVolume(setV), []);
   useEffect(() => onMusic(setMusic), []);
@@ -49,6 +51,30 @@ function VolumeControl() {
             <input type="checkbox" checked={music} onChange={(e) => setMusicOn(e.target.checked)} />
             Musik
           </label>
+          <div className="custom-music" title="Die Datei bleibt auf deinem Gerät und läuft nur bei dir">
+            <label className="small button-like">
+              Eigene Musik …
+              <input
+                type="file"
+                accept="audio/*"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) setCustomMusic(file);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {custom && (
+              <>
+                <span className="muted custom-name">{custom}</span>
+                <button className="small ghost" onClick={() => setCustomMusic(null)} title="Zurück zur eingebauten Musik">
+                  ✕
+                </button>
+              </>
+            )}
+            <span className="muted custom-hint">nur bei dir, wird nicht hochgeladen</span>
+          </div>
         </div>
       )}
     </div>
@@ -362,6 +388,14 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
                       onChange={(e) => setSettings({ boosterPack: e.target.checked })}
                     />
                     Booster-Pack vor jeder Hand
+                  </label>
+                  <label className="check" title="Wer zu lange braucht, checkt oder passt automatisch">
+                    <input
+                      type="checkbox"
+                      checked={room.settings.pokerTimer === true}
+                      onChange={(e) => setSettings({ pokerTimer: e.target.checked })}
+                    />
+                    Zeitlimit (30 s pro Zug)
                   </label>
                   <button
                     className="small"

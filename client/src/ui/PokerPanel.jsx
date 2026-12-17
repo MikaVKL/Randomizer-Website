@@ -35,7 +35,7 @@ export function PokerControls({ room, playerId, hole, isHost, setError, held, on
   const myTurn = live && hand.toActId === playerId;
   const legal = myTurn ? hand.legal : null;
   const myCards = hole?.handNo === pk.handNo ? hole.cards : null;
-  const turnKey = `${pk.handNo}:${hand?.toActId}:${hand?.pot}:${hand?.street}`;
+  const turnKey = `${pk.handNo}:${hand?.toActId}:${hand?.pot}:${hand?.street}:${hand?.turnMs == null}`;
   const deadline = useDeadline(turnKey, hand?.turnMs);
   const nextAt = useDeadline(`${pk.handNo}:${pk.nextMs > 0}:${pk.paused}`, pk.nextMs);
   const now = useNow(live || pk.nextMs > 0);
@@ -109,7 +109,7 @@ export function PokerControls({ room, playerId, hole, isHost, setError, held, on
         {live && <> · Pot {fmt(hand.pot)}</>}
       </div>
       {status && <div className="status">{status}</div>}
-      {live && hand.toActId && (
+      {live && hand.toActId && hand.turnMs != null && (
         <div className="turn-bar">
           <div className={`turn-fill ${left < 7000 ? 'hurry' : ''}`} style={{ width: `${(left / TURN_MS) * 100}%` }} />
         </div>

@@ -455,6 +455,11 @@ function schedulePokerTurn(room) {
   const seat = hand.players[hand.toAct];
   const player = room.players.find((p) => p.id === seat.id);
   const away = !player || !isSeated(player);
+  // Ohne Zeitlimit (Host-Einstellung) wartet der Tisch, nur wer weg ist, ist schnell automatisch dran
+  if (!away && !room.settings.pokerTimer) {
+    pk.turnDeadline = 0;
+    return;
+  }
   const ms = away ? POKER_AWAY_MS : POKER_TURN_MS;
   pk.turnDeadline = Date.now() + ms;
   const actions = hand.actions;
@@ -597,7 +602,7 @@ function publicPoker(room) {
           sbId: pk.ids[hand.sbIndex] ?? null,
           bbId: pk.ids[hand.bbIndex] ?? null,
           toActId: toAct?.id ?? null,
-          turnMs: toAct ? Math.max(0, pk.turnDeadline - Date.now()) : 0,
+          turnMs: toAct && pk.turnDeadline ? Math.max(0, pk.turnDeadline - Date.now()) : null, // null = kein Zeitlimit
           legal: toAct ? legalActions(pk.hand, toAct.id) : null,
           seats: hand.players.map((seat) => ({
             id: seat.id,
@@ -702,6 +707,7 @@ io.on('connection', (socket) => {
         boosterPack: true,
         packColor: 'blue',
         pokerBlind: 20,
+        pokerTimer: false, // Zeitlimit pro Zug (30 s)
         pokerStartChips: 1000,
         deck: firstDeck,
       },
@@ -847,6 +853,10 @@ io.on('connection', (socket) => {
       s.mode = payload.mode;
     }
     if (POKER_BLINDS.includes(payload?.pokerBlind)) s.pokerBlind = payload.pokerBlind;
+    if (typeof payload?.pokerTimer === 'boolean') {
+      s.pokerTimer = payload.pokerTimer;
+      if (room.poker?.hand && !room.poker.hand.result) schedulePokerTurn(room); // gilt sofort für den aktuellen Zug
+    }
     if (POKER_START_CHIPS.includes(payload?.pokerStartChips)) s.pokerStartChips = payload.pokerStartChips;
     if (typeof payload?.deck === 'string' && getDecks().has(payload.deck)) {
       room.settings.deck = payload.deck;

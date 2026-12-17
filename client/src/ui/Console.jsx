@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { throwBrick } from '../pokerEvents.js';
 import { socket, emitWithAck } from '../socket.js';
 
 /** Nummerierung aus Sicht des Hosts: p1 = Host, danach alle anderen in Sitzreihenfolge. */
@@ -17,6 +18,7 @@ const HELP = [
   '/normal p3      Wieder normale Größe (auch: /normal alle)',
   '/swap p2 p4     Zwei Personen tauschen die Plätze',
   '/spotlight p3   Licht aus, Spot an  ·  /spotlight off  wieder an',
+  '/ziegel         Ziegel-Gag testen (nur bei dir)',
   '/drink p2 p3    Shot hinstellen (auch: /drink alle); trinken per Klick',
   '/players        Nummern aller Personen anzeigen',
   '/deal           Karten (neu) austeilen',
@@ -106,6 +108,11 @@ export default function Console({ room, onClose }) {
         return;
       case '/clear':
         setLog([]);
+        return;
+      case '/ziegel':
+      case '/brick':
+        onClose?.();
+        setTimeout(throwBrick, 300);
         return;
       case '/players':
       case '/list':

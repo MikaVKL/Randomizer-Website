@@ -10,6 +10,7 @@ import Landing from './ui/Landing.jsx';
 import Hud from './ui/Hud.jsx';
 import SecretMenu from './ui/SecretMenu.jsx';
 import Console from './ui/Console.jsx';
+import BrickThrow from './ui/BrickThrow.jsx';
 
 function setUrlRoom(code) {
   const url = new URL(location.href);
@@ -250,6 +251,7 @@ export default function App() {
   return (
     <>
       <Toast />
+      <BrickThrow />
       {reveal && (
         <div key={reveal.key} className={`reveal-fx ${reveal.impostor ? 'impostor' : 'innocent'}`}>
           <div className="reveal-word">{reveal.impostor ? 'Impostor' : 'Unschuldig'}</div>

@@ -238,6 +238,20 @@ export const sfx = {
     // Glitzer
     for (let i = 0; i < 16; i++) tone({ at: 0.6 + i * 0.05, dur: 0.12, peak: 0.04, freq: 2500 + Math.random() * 3000 });
   },
+  /** Ziegelstein fliegt heran und knallt gegen den Bildschirm */
+  brick() {
+    if (!ready()) return;
+    // Heranfliegen: Rauschen, das lauter und höher wird
+    noise({ dur: 0.55, peak: 0.35, attack: 0.5, type: 'bandpass', freq: 300, freqEnd: 2200, q: 0.7 });
+    // Aufprall: dumpfer Schlag
+    tone({ at: 0.55, dur: 0.5, peak: 0.9, attack: 0.002, freq: 95, freqEnd: 35 });
+    noise({ at: 0.55, dur: 0.25, peak: 0.7, type: 'lowpass', freq: 900, freqEnd: 120 });
+    // Glas springt
+    noise({ at: 0.56, dur: 0.08, peak: 0.5, type: 'highpass', freq: 3500 });
+    for (let i = 0; i < 18; i++) {
+      tone({ at: 0.58 + Math.random() * 0.5, dur: 0.06 + Math.random() * 0.1, peak: 0.05, type: 'triangle', freq: 2500 + Math.random() * 4500 });
+    }
+  },
   /** Chip wird mit dem Finger geschnippt */
   flick() {
     if (!ready()) return;
@@ -432,8 +446,10 @@ function musicSetup() {
 }
 
 function updateMusic() {
-  const play = musicOn && musicWanted;
+  const want = musicOn && musicWanted;
   if (!ctx) return; // startet nach dem ersten Klick (ensure ruft updateMusic nicht, daher unten ein Poll)
+  updateCustom(want && !!customUrl);
+  const play = want && !customUrl; // eigene Musik ersetzt die erzeugte Schleife
   musicSetup();
   const now = ctx.currentTime;
   musicBus.gain.cancelScheduledValues(now);
@@ -450,8 +466,80 @@ function updateMusic() {
 }
 // Falls die Musik gewünscht war, bevor der Ton freigeschaltet wurde
 setInterval(() => {
-  if (ctx && musicWanted && musicOn && !musicTimer) updateMusic();
+  if (ctx && musicWanted && musicOn && (customUrl ? !customEl || customEl.paused : !musicTimer)) updateMusic();
 }, 1000);
+
+// --- Eigene Musik: Datei vom eigenen Gerät, bleibt nur in diesem Browser (IndexedDB) ---
+// Sie wird nicht hochgeladen und nur bei dir abgespielt.
+let customUrl = null;
+let customName = '';
+let customEl = null;
+let customGain = null;
+const customListeners = new Set();
+export const getCustomMusic = () => customName;
+export function onCustomMusic(fn) {
+  customListeners.add(fn);
+  return () => customListeners.delete(fn);
+}
+function idb(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('impostorTable', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('files');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('files', mode);
+      const req = fn(tx.objectStore('files'));
+      tx.oncomplete = () => resolve(req?.result);
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+}
+function applyCustom(file) {
+  if (customEl) {
+    customEl.pause();
+    customEl.removeAttribute('src');
+  }
+  if (customUrl) URL.revokeObjectURL(customUrl);
+  customUrl = file ? URL.createObjectURL(file) : null;
+  customName = file ? file.name || 'Eigene Musik' : '';
+  if (customEl && customUrl) customEl.src = customUrl;
+  customListeners.forEach((fn) => fn(customName));
+  updateMusic();
+}
+/** Eigene Musikdatei setzen (null = zurück zur eingebauten Musik). */
+export async function setCustomMusic(file) {
+  applyCustom(file);
+  try {
+    await idb('readwrite', (store) => (file ? store.put(file, 'music') : store.delete('music')));
+  } catch {
+    // ohne Speicher gilt die Datei nur bis zum Neuladen
+  }
+}
+if (typeof indexedDB !== 'undefined') {
+  idb('readonly', (store) => store.get('music'))
+    .then((file) => file && applyCustom(file))
+    .catch(() => {});
+}
+function updateCustom(play) {
+  if (!customUrl) return;
+  if (!customEl) {
+    customEl = new Audio(customUrl);
+    customEl.loop = true;
+    customGain = ctx.createGain();
+    customGain.gain.value = 0;
+    ctx.createMediaElementSource(customEl).connect(customGain).connect(master);
+  }
+  const now = ctx.currentTime;
+  customGain.gain.cancelScheduledValues(now);
+  customGain.gain.setTargetAtTime(play ? 0.55 : 0, now, play ? 0.4 : 0.3);
+  if (play && customEl.paused) customEl.play().catch(() => {});
+  if (!play && !customEl.paused) {
+    const el = customEl;
+    setTimeout(() => {
+      if (!(musicOn && musicWanted && customUrl)) el.pause();
+    }, 1200);
+  }
+}
 
 function voice(t, { freq, dur, peak, type = 'sawtooth', cutoff = 1800, cutEnd, detune = 0, attack = 0.004, send = 0, q = 0.7 }) {
   const osc = ctx.createOscillator();
