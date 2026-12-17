@@ -5,6 +5,7 @@ import { Server } from 'socket.io';
 import { randomInt } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { getDecks, saveDeck, createDeck, deleteDeck, DATA_DIR } from './decks.js';
+import { act as pokerAct, legalActions, potSize, startHand } from './poker.js';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -41,6 +42,12 @@ const BONK_MS = 30_000;
 const MAX_SHOTS = 3;
 // Kick: so lange läuft die Höllen-Animation, bevor der Platz frei wird
 const KICK_ANIMATION_MS = Number(process.env.KICK_ANIMATION_MS) || 4000;
+// Poker
+const POKER_BLINDS = [10, 20, 50, 100]; // Big Blind; Small Blind ist die Hälfte
+const POKER_START_CHIPS = [500, 1000, 2000, 5000];
+const POKER_TURN_MS = Number(process.env.POKER_TURN_MS) || 30_000;
+const POKER_AWAY_MS = 4000; // wer weg ist, passt/schiebt nach kurzer Zeit automatisch
+const POKER_NEXT_HAND_MS = Number(process.env.POKER_NEXT_HAND_MS) || 9000;
 
 // ---------------------------------------------------------------------------
 // Zufall (kryptografisch, damit niemand Muster findet)
@@ -170,7 +177,7 @@ function closePack(room, phase) {
 function openPack(room) {
   if (room.phase !== 'pack' || !rooms.has(room.code)) return null;
   closePack(room, 'lobby');
-  const err = dealRound(room);
+  const err = room.settings.mode === 'poker' ? startPokerHand(room) : dealRound(room);
   if (err) broadcast(room);
   return err;
 }
@@ -240,6 +247,7 @@ function publicState(room) {
       shots: p.shots ?? 0,
     })),
     decks: [...getDecks().values()].map((d) => ({ id: d.id, name: d.name })),
+    poker: room.settings.mode === 'poker' ? publicPoker(room) : null,
   };
 }
 
@@ -284,8 +292,10 @@ function removePlayer(room, player) {
   clearTimeout(player.kickTimer);
   room.players = room.players.filter((p) => p !== player);
   if (room.spotlight === player.id) room.spotlight = null;
+  if (room.poker?.hand) schedulePokerTurn(room);
   if (room.players.length === 0) {
     clearTimeout(room.packTimer);
+    stopPokerTimers(room);
     rooms.delete(room.code);
     console.log(`[${room.code}] Raum geschlossen`);
     return;
@@ -312,6 +322,214 @@ setInterval(() => {
     }
   }
 }, 60_000).unref();
+
+// ---------------------------------------------------------------------------
+// Poker (Texas Hold'em) – Regeln in poker.js, hier nur Tisch, Chips und Zeiten
+// ---------------------------------------------------------------------------
+function newPokerState() {
+  return {
+    bank: new Map(), // Name (klein) -> Chips; überlebt Neuladen und Wieder-Hochklettern
+    hand: null,
+    handNo: 0,
+    dealerId: null,
+    ids: [], // Spieler-IDs der laufenden/letzten Hand in Sitzreihenfolge
+    names: [],
+    result: null,
+    paused: false,
+    turnTimer: null,
+    turnDeadline: 0,
+    nextTimer: null,
+    nextAt: 0,
+  };
+}
+
+const bankKey = (player) => player.name.toLowerCase();
+
+function chipsOf(room, player) {
+  const bank = room.poker.bank;
+  if (!bank.has(bankKey(player))) bank.set(bankKey(player), room.settings.pokerStartChips);
+  return bank.get(bankKey(player));
+}
+
+function stopPokerTimers(room) {
+  clearTimeout(room.poker?.turnTimer);
+  clearTimeout(room.poker?.nextTimer);
+  if (room.poker) {
+    room.poker.turnTimer = null;
+    room.poker.nextTimer = null;
+    room.poker.nextAt = 0;
+  }
+}
+
+/** Nächste Hand starten. Gibt eine Fehlermeldung zurück oder null. */
+function startPokerHand(room) {
+  const pk = room.poker;
+  if (pk.hand) return 'Die Hand läuft noch.';
+  stopPokerTimers(room);
+  const seated = room.players.filter(isSeated);
+  const playing = seated.filter((p) => chipsOf(room, p) > 0);
+  if (playing.length < 2) return 'Es brauchen mindestens 2 Spieler Chips.';
+  // Dealer-Button wandert zum nächsten Spieler (in Sitzreihenfolge)
+  const order = room.players.filter((p) => playing.includes(p));
+  const prev = room.players.findIndex((p) => p.id === pk.dealerId);
+  let dealer = 0;
+  if (prev >= 0) {
+    for (let k = 1; k <= room.players.length; k++) {
+      const cand = room.players[(prev + k) % room.players.length];
+      if (order.includes(cand)) {
+        dealer = order.indexOf(cand);
+        break;
+      }
+    }
+  }
+  const bb = room.settings.pokerBlind;
+  pk.hand = startHand({
+    seats: order.map((p) => ({ id: p.id, chips: chipsOf(room, p) })),
+    dealer,
+    smallBlind: bb / 2,
+    bigBlind: bb,
+    rand: randomInt,
+  });
+  pk.ids = order.map((p) => p.id);
+  pk.names = order.map((p) => p.name);
+  pk.dealerId = order[dealer].id;
+  pk.handNo += 1;
+  pk.result = null;
+  room.phase = 'poker';
+  room.hue = randomInt(360);
+  console.log(`[${room.code}] Poker-Hand ${pk.handNo} mit ${order.length} Spielern`);
+  for (const p of order) sendHole(room, p);
+  if (pk.hand.result) finishPokerHand(room);
+  else schedulePokerTurn(room);
+  broadcast(room);
+  return null;
+}
+
+function sendHole(room, player) {
+  const hand = room.poker?.hand;
+  const seat = hand?.players.find((p) => p.id === player.id);
+  if (!seat) return;
+  io.to(`${room.code}:${player.id}`).emit('poker:hole', { handNo: room.poker.handNo, cards: seat.hole });
+}
+
+/** Zug-Uhr für den Spieler am Zug; wer weg ist, ist schnell automatisch dran. */
+function schedulePokerTurn(room) {
+  const pk = room.poker;
+  clearTimeout(pk.turnTimer);
+  const hand = pk.hand;
+  if (!hand || hand.result) return;
+  const seat = hand.players[hand.toAct];
+  const player = room.players.find((p) => p.id === seat.id);
+  const away = !player || !isSeated(player);
+  const ms = away ? POKER_AWAY_MS : POKER_TURN_MS;
+  pk.turnDeadline = Date.now() + ms;
+  const actions = hand.actions;
+  pk.turnTimer = setTimeout(() => {
+    if (pk.hand !== hand || hand.actions !== actions || hand.result) return;
+    const legal = legalActions(hand, seat.id);
+    applyPokerAction(room, seat.id, { type: legal?.canCheck ? 'check' : 'fold' });
+    broadcast(room);
+  }, ms);
+}
+
+function applyPokerAction(room, playerId, action) {
+  const hand = room.poker.hand;
+  if (!hand) return { error: 'Gerade läuft keine Hand.' };
+  const res = pokerAct(hand, playerId, action);
+  if (res.error) return res;
+  if (hand.result) finishPokerHand(room);
+  else schedulePokerTurn(room);
+  return res;
+}
+
+/** Hand ist vorbei: Chips zurück in die Bank, Ergebnis zeigen, nächste Hand vormerken. */
+function finishPokerHand(room) {
+  const pk = room.poker;
+  const hand = pk.hand;
+  clearTimeout(pk.turnTimer);
+  hand.players.forEach((seat, i) => pk.bank.set(pk.names[i].toLowerCase(), seat.chips));
+  const reveal = {};
+  if (hand.result.showdown) for (const seat of hand.players) if (!seat.folded) reveal[seat.id] = seat.hole;
+  pk.result = {
+    handNo: pk.handNo,
+    ...hand.result,
+    reveal,
+    board: hand.board,
+    // Für die Anzeige auch nach der Hand
+    players: hand.players.map((seat) => ({ id: seat.id, chips: seat.chips, folded: seat.folded, total: seat.total })),
+  };
+  pk.lastHand = hand;
+  pk.hand = null;
+  console.log(`[${room.code}] Poker-Hand ${pk.handNo} beendet${hand.result.showdown ? ' (Showdown)' : ''}`);
+  scheduleNextPokerHand(room);
+}
+
+function scheduleNextPokerHand(room) {
+  const pk = room.poker;
+  clearTimeout(pk.nextTimer);
+  pk.nextAt = 0;
+  if (pk.paused || room.settings.mode !== 'poker') return;
+  pk.nextAt = Date.now() + POKER_NEXT_HAND_MS;
+  pk.nextTimer = setTimeout(() => {
+    pk.nextAt = 0;
+    if (!rooms.has(room.code) || room.settings.mode !== 'poker' || pk.paused || pk.hand) return;
+    if (startPokerHand(room)) broadcast(room); // zu wenige Spieler: einfach stehen bleiben
+  }, POKER_NEXT_HAND_MS);
+}
+
+/** Poker verlassen: Einsätze einer laufenden Hand gehen zurück. */
+function endPoker(room) {
+  const pk = room.poker;
+  stopPokerTimers(room);
+  if (pk.hand) {
+    pk.hand.players.forEach((seat, i) => pk.bank.set(pk.names[i].toLowerCase(), seat.chips + seat.total));
+    pk.hand = null;
+  }
+  pk.result = null;
+}
+
+function publicPoker(room) {
+  const pk = room.poker;
+  const hand = pk.hand ?? pk.lastHand ?? null;
+  const live = !!pk.hand;
+  const bb = room.settings.pokerBlind;
+  const chips = {};
+  for (const p of room.players) if (!p.kicked) chips[p.id] = chipsOf(room, p);
+  const toAct = live && pk.hand.toAct >= 0 ? pk.hand.players[pk.hand.toAct] : null;
+  return {
+    handNo: pk.handNo,
+    live,
+    paused: pk.paused,
+    blinds: { small: bb / 2, big: bb },
+    startChips: room.settings.pokerStartChips,
+    chips,
+    nextMs: pk.nextAt ? Math.max(0, pk.nextAt - Date.now()) : 0,
+    hand: hand
+      ? {
+          street: hand.street,
+          board: hand.board,
+          pot: potSize(hand),
+          currentBet: hand.currentBet,
+          dealerId: pk.ids[hand.dealer] ?? null,
+          sbId: pk.ids[hand.sbIndex] ?? null,
+          bbId: pk.ids[hand.bbIndex] ?? null,
+          toActId: toAct?.id ?? null,
+          turnMs: toAct ? Math.max(0, pk.turnDeadline - Date.now()) : 0,
+          legal: toAct ? legalActions(pk.hand, toAct.id) : null,
+          seats: hand.players.map((seat) => ({
+            id: seat.id,
+            chips: seat.chips,
+            bet: seat.bet,
+            total: seat.total,
+            folded: seat.folded,
+            allIn: seat.allIn,
+            lastAction: seat.lastAction,
+          })),
+        }
+      : null,
+    result: pk.result,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // HTTP + Socket.IO
@@ -373,6 +591,7 @@ io.on('connection', (socket) => {
     passHostIfNeeded(room);
     broadcast(room);
     sendCard(room, player);
+    sendHole(room, player);
   };
 
   socket.on('room:create', (payload, ack) => {
@@ -399,6 +618,8 @@ io.on('connection', (socket) => {
         selfService: true,
         boosterPack: true,
         packColor: 'blue',
+        pokerBlind: 20,
+        pokerStartChips: 1000,
         deck: firstDeck,
       },
       wheel: { entries: [], spin: null, spins: 0 },
@@ -406,6 +627,7 @@ io.on('connection', (socket) => {
       dealOrder: [],
       kickedCards: new Map(), // Name -> Karte von Gekickten (nur für die laufende Runde)
       lastImpostors: new Set(),
+      poker: newPokerState(),
       lastActivity: Date.now(),
     };
     const player = { id: playerId, name, sockets: new Set(), card: null, disconnectTimer: null };
@@ -535,10 +757,14 @@ io.on('connection', (socket) => {
     if (w && Number.isInteger(w.count) && Number.isInteger(w.value) && w.count >= 0 && w.count <= MAX_PLAYERS) {
       s.impostorWeights[w.count] = Math.min(MAX_WEIGHT, Math.max(0, w.value));
     }
-    if ((payload?.mode === 'cards' || payload?.mode === 'wheel') && !isSpinning(room)) {
+    if (['cards', 'wheel', 'poker'].includes(payload?.mode) && !isSpinning(room) && payload.mode !== s.mode) {
+      if (room.phase === 'pack') closePack(room, 'lobby');
+      if (s.mode === 'poker') endPoker(room); // Einsätze der laufenden Hand gehen zurück
+      if (room.phase === 'poker') room.phase = 'lobby';
       s.mode = payload.mode;
-      if (s.mode === 'wheel' && room.phase === 'pack') closePack(room, 'lobby');
     }
+    if (POKER_BLINDS.includes(payload?.pokerBlind)) s.pokerBlind = payload.pokerBlind;
+    if (POKER_START_CHIPS.includes(payload?.pokerStartChips)) s.pokerStartChips = payload.pokerStartChips;
     if (typeof payload?.deck === 'string' && getDecks().has(payload.deck)) {
       room.settings.deck = payload.deck;
     }
@@ -646,6 +872,84 @@ io.on('connection', (socket) => {
     if (ctx.room.phase !== 'pack') return reply({ ok: true });
     const err = openPack(ctx.room);
     reply(err ? { error: err } : { ok: true });
+  });
+
+  // --- Poker --------------------------------------------------------------
+  socket.on('poker:start', (_payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
+    const { room, player } = ctx;
+    if (room.hostId !== player.id) return reply({ error: 'Nur der Host kann die Hand starten.' });
+    if (room.settings.mode !== 'poker') return reply({ error: 'Erst in den Poker-Modus wechseln.' });
+    if (room.poker.hand) return reply({ error: 'Die Hand läuft noch.' });
+    room.poker.paused = false;
+    if (room.settings.boosterPack) {
+      if (room.phase !== 'pack') {
+        const ready = room.players.filter((p) => isSeated(p) && chipsOf(room, p) > 0).length;
+        if (ready < 2) return reply({ error: 'Es brauchen mindestens 2 Spieler Chips.' });
+        stopPokerTimers(room);
+        room.phase = 'pack';
+        room.packRound = (room.packRound ?? 0) + 1;
+        clearTimeout(room.packTimer);
+        room.packTimer = setTimeout(() => openPack(room), PACK_AUTO_OPEN_MS);
+        broadcast(room);
+      }
+      return reply({ ok: true, pack: true });
+    }
+    const err = startPokerHand(room);
+    reply(err ? { error: err } : { ok: true });
+  });
+
+  socket.on('poker:act', (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
+    const { room, player } = ctx;
+    if (room.settings.mode !== 'poker') return reply({ error: 'Gerade wird kein Poker gespielt.' });
+    const res = applyPokerAction(room, player.id, { type: String(payload?.type ?? ''), to: payload?.to });
+    if (res.error) return reply(res);
+    broadcast(room);
+    reply({ ok: true });
+  });
+
+  // Pause: nach dieser Hand nicht automatisch weiter (nur Host)
+  socket.on('poker:pause', (payload) => {
+    const ctx = context();
+    if (!ctx || ctx.room.hostId !== ctx.player.id) return;
+    const pk = ctx.room.poker;
+    pk.paused = payload?.paused === true;
+    if (pk.paused) {
+      clearTimeout(pk.nextTimer);
+      pk.nextAt = 0;
+    }
+    broadcast(ctx.room);
+  });
+
+  // Pleite? Neue Chips holen (nicht während man in einer Hand sitzt)
+  socket.on('poker:rebuy', (_payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
+    const { room, player } = ctx;
+    if (room.poker.hand?.players.some((s) => s.id === player.id && !s.folded)) return reply({ error: 'Erst nach der Hand.' });
+    if (chipsOf(room, player) > 0) return reply({ error: 'Du hast noch Chips.' });
+    room.poker.bank.set(bankKey(player), room.settings.pokerStartChips);
+    broadcast(room);
+    reply({ ok: true });
+  });
+
+  // Alle Chips auf den Startwert zurücksetzen (nur Host, nicht während einer Hand)
+  socket.on('poker:reset', (_payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx || ctx.room.hostId !== ctx.player.id) return reply({ error: 'Nur der Host.' });
+    if (ctx.room.poker.hand) return reply({ error: 'Erst nach der Hand.' });
+    ctx.room.poker.bank.clear();
+    ctx.room.poker.result = null;
+    ctx.room.poker.lastHand = null;
+    broadcast(ctx.room);
+    reply({ ok: true });
   });
 
   // --- Glücksrad (nur Host) -------------------------------------------------
@@ -853,6 +1157,7 @@ io.on('connection', (socket) => {
       s.data = {};
     }
     target.sockets.clear();
+    if (room.poker?.hand) schedulePokerTurn(room);
     console.log(`[${room.code}] Spieler rausgeworfen`);
     broadcast(room); // alle anderen sehen die Animation
     target.kickTimer = setTimeout(() => {
@@ -867,6 +1172,7 @@ io.on('connection', (socket) => {
     const { room, player } = ctx;
     player.sockets.delete(socket.id);
     if (isConnected(player)) return;
+    if (room.poker?.hand) schedulePokerTurn(room);
     broadcast(room);
     clearTimeout(player.disconnectTimer);
     player.disconnectTimer = setTimeout(() => {
