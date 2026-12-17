@@ -58,7 +58,7 @@ Das baut die Seite, startet den Server und öffnet zwei Tunnel gleichzeitig: Clo
 
 - **Impostoren min./max.**: Liegen beide auseinander (z. B. 0 bis 3), würfelt der Dealer die Anzahl jede Runde neu. Einstellbar von 0 (niemand) bis zur Spielerzahl (alle sind Impostor).
 - **Chance je Anzahl**: Liegen min. und max. auseinander, erscheint pro möglicher Anzahl ein Regler (z. B. 0 Impostoren 5 %, 1 Impostor 50 % …). Standard: alle gleich wahrscheinlich.
-- **Booster-Pack aufreißen** (Farbe blau, lila oder rot): Nach „Karten austeilen“ schwebt ein Pack über dem Tisch. Der Host zieht mit der Maus oben am Rand entlang und reißt es auf – alle sehen es live. Danach teilt der Dealer aus. Notfalls gibt es den Knopf „Pack aufreißen“; nach 30 Sekunden öffnet es sich von selbst.
+- **Booster-Pack aufreißen** (Farbe blau, lila oder rot): Nach „Karten austeilen“ steht ein großes Pack aufrecht an der Stelle des Glücksrads, alle Plätze sehen es gleich. Der Host zieht mit der Maus oben am Rand entlang und reißt es auf – alle sehen es live. Danach teilt der Dealer aus. Notfalls gibt es den Knopf „Pack aufreißen“; nach 30 Sekunden öffnet es sich von selbst.
   Niemand erfährt sie, auch der Host nicht. Es gibt höchstens Spieler − 1 Impostoren.
 - **Impostoren sehen sich gegenseitig**: Impostoren sehen auf ihrer Karte, wer noch Impostor ist.
 - Kartenset auswählen (wenn es mehrere gibt).

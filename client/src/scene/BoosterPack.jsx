@@ -10,13 +10,13 @@ import { sfx } from '../sound.js';
 import { CARD_H, CARD_W, TABLE_TOP } from '../layout.js';
 import { getCardBackTexture } from '../textures.js';
 
-const PACK_W = 0.8;
-const PACK_D = 0.45;
-const PACK_T = 0.06; // ca. 50 Karten dick
-const CRIMP = 0.055; // gezackter Folienrand oben und unten
-// Schwebt über der Tischmitte, zu den Spielern gekippt, damit alle das Design sehen
-const CENTER = new THREE.Vector3(0, TABLE_TOP + 0.36, 0.7);
-const TILT = 0.85;
+const PACK_W = 1.0; // so breit wie das Glücksrad
+const PACK_D = 0.56;
+const PACK_T = 0.07; // ca. 50 Karten dick
+const CRIMP = 0.065; // gezackter Folienrand oben und unten
+// Steht aufrecht an der Stelle des Glücksrads und zeigt geradeaus: alle Plätze sehen es gleich
+const CENTER = new THREE.Vector3(0, TABLE_TOP + 0.14 + PACK_D / 2 + CRIMP, -0.22);
+const TILT = Math.PI / 2;
 const TOP_Z = -PACK_D / 2 - CRIMP / 2; // "oben" = Richtung Dealer (lokal)
 const TEAR_AT = 0.9; // so weit ziehen, dann ist es offen
 const OPEN_SECONDS = 1.7;
@@ -276,9 +276,9 @@ function Crimp({ side }) {
 
 const cardEdge = new THREE.MeshStandardMaterial({ color: '#f1ece2', roughness: 0.8 });
 const cardGeo = new THREE.BoxGeometry(CARD_W, 0.004, CARD_H);
-const POP_CARDS = [-0.22, -0.11, 0, 0.11, 0.22];
+const POP_CARDS = [-0.28, -0.14, 0, 0.14, 0.28];
 
-export default function BoosterPack({ phase, packRound, round, isHost, hostAngle = 0, color = 'blue', deckName = '', hue = 0 }) {
+export default function BoosterPack({ phase, packRound, round, isHost, color = 'blue', deckName = '', hue = 0 }) {
   const camera = useThree((s) => s.camera);
   const art = useMemo(() => makeArt(color, deckName), [color, deckName]);
   useEffect(() => () => art.dispose(), [art]);
@@ -399,8 +399,7 @@ export default function BoosterPack({ phase, packRound, round, isHost, hostAngle
     // sanftes Schweben
     const now = performance.now() / 1000;
     root.current.position.set(CENTER.x, CENTER.y + Math.sin(now * 1.6) * 0.012, CENTER.z);
-    // zum Host gedreht (er reißt auf), Reihenfolge: erst drehen, dann kippen
-    root.current.rotation.set(TILT + Math.sin(now * 1.1) * 0.02, hostAngle + Math.sin(now * 0.7) * 0.05, 0, 'YXZ');
+    root.current.rotation.set(TILT + Math.sin(now * 1.1) * 0.015, Math.sin(now * 0.7) * 0.03, 0);
     root.current.updateMatrixWorld();
 
     // Abgerissener Streifen: hebt sich vom linken Ende her, beim Öffnen fliegt er weg

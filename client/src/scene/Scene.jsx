@@ -187,7 +187,6 @@ export default function Scene({
           packRound={room?.packRound ?? 0}
           round={room?.round}
           isHost={room?.hostId === playerId}
-          hostAngle={angleOf.get(room?.hostId) ?? 0}
           color={room?.settings.packColor ?? 'blue'}
           deckName={room?.decks?.find((d) => d.id === room.settings.deck)?.name ?? ''}
           hue={room?.hue ?? 0}
