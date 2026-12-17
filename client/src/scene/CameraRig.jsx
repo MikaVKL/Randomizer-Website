@@ -12,6 +12,7 @@ import {
   polar,
 } from '../layout.js';
 import { socket } from '../socket.js';
+import { getPlayerId } from '../identity.js';
 import { fx, sinkDepth, drunkStrength } from '../fx.js';
 
 const EYE_HEIGHT = 1.52;
@@ -241,9 +242,23 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       const fallT = fallStart == null ? null : (now - fallStart) / 1000;
       const falling = fallT != null && fallT > 1.1;
       // Nach dem Austeilen kurz zur eigenen Karte schauen, danach übernimmt wieder die Maus.
-      const goalYaw = falling ? 0 : focusing ? 0 : t.yaw;
-      const goalPitch = falling ? LOOK_MAX_PITCH : focusing ? FOCUS_PITCH : t.pitch;
-      const follow = focusing ? 3.5 : FOLLOW;
+      // Türsteher-Gag: alle schauen hin (außer dem Opfer selbst)
+      const w = fx.watch;
+      let watchYaw = null;
+      let watchPitch = 0;
+      if (w && now >= w.start && now < w.until && w.victimId !== getPlayerId() && !falling) {
+        const [cx, , cz] = polar(seatAngle, SEAT_RADIUS - EYE_INSET);
+        const dx = w.x - cx;
+        const dz = w.z - cz;
+        let yaw = Math.atan2(-dx, -dz) - seatAngle;
+        yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+        watchYaw = clampYaw(yaw);
+        watchPitch = clampPitch(Math.atan2(w.y - EYE_HEIGHT, Math.hypot(dx, dz)) - LOOK_BASE_PITCH);
+      }
+      const watching = watchYaw != null;
+      const goalYaw = falling ? 0 : watching ? watchYaw : focusing ? 0 : t.yaw;
+      const goalPitch = falling ? LOOK_MAX_PITCH : watching ? watchPitch : focusing ? FOCUS_PITCH : t.pitch;
+      const follow = focusing || watching ? 3.5 : FOLLOW;
       l.yaw = THREE.MathUtils.damp(l.yaw, goalYaw, follow, delta);
       l.pitch = THREE.MathUtils.damp(l.pitch, goalPitch, follow, delta);
 

@@ -407,3 +407,27 @@ body.brick-shake #root { animation: brick-shake 0.42s ease-out; }
 .custom-music .button-like:hover { filter: brightness(1.2); }
 .custom-music .custom-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; font-size: 0.8rem; }
 .custom-music .custom-hint { width: 100%; text-align: right; font-size: 0.72rem; }
+
+/* Abstimmung */
+.vote-panel { display: flex; flex-direction: column; gap: 8px; align-items: center; padding: 6px 0 2px; }
+.vote-title { font-weight: 700; font-size: 1.05rem; color: #ffd36b; }
+.vote-options { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.vote-progress { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: center; font-size: 0.82rem; }
+.vote-progress .done { color: #9be59b; }
+.vote-result {
+  position: fixed; left: 50%; top: 13%; transform: translateX(-50%); z-index: 60; min-width: min(520px, 92vw); max-width: 92vw;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 22px; border-radius: 16px; text-align: center;
+  background: rgba(10, 8, 22, 0.88); border: 1px solid rgba(255, 211, 107, 0.45); box-shadow: 0 16px 50px rgba(0, 0, 0, 0.6);
+  animation: vote-pop 0.25s both;
+}
+@keyframes vote-pop { from { opacity: 0; transform: translateX(-50%) scale(0.7); } to { opacity: 1; transform: translateX(-50%); } }
+.vote-headline { font-size: 1.25rem; }
+.vote-result.stage-0 .vote-headline { animation: vote-pulse 0.5s ease-in-out infinite alternate; }
+@keyframes vote-pulse { from { opacity: 0.55; } to { opacity: 1; } }
+.vote-verdict { font-size: 2rem; font-weight: 900; letter-spacing: 0.04em; animation: verdict-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.vote-verdict.impostor { color: #ff4d3d; text-shadow: 0 0 18px rgba(255, 60, 40, 0.7); }
+.vote-verdict.innocent { color: #8fd3ff; text-shadow: 0 0 16px rgba(120, 200, 255, 0.5); }
+@keyframes verdict-in { from { transform: scale(2.2); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.vote-truth { font-size: 0.95rem; }
+.vote-breakdown { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; font-size: 0.82rem; color: var(--muted, #aab); }
+@media (max-width: 600px) { .vote-verdict { font-size: 1.4rem; } .vote-headline { font-size: 1rem; } }

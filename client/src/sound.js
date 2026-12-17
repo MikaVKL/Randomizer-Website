@@ -238,6 +238,46 @@ export const sfx = {
     // Glitzer
     for (let i = 0; i < 16; i++) tone({ at: 0.6 + i * 0.05, dur: 0.12, peak: 0.04, freq: 2500 + Math.random() * 3000 });
   },
+  /** Wand bricht ein: Krachen, Geröll */
+  wallCrash() {
+    if (!ready()) return;
+    tone({ dur: 0.9, peak: 0.9, attack: 0.002, freq: 70, freqEnd: 28 });
+    noise({ dur: 0.5, peak: 0.8, type: 'lowpass', freq: 1500, freqEnd: 150 });
+    noise({ dur: 0.15, peak: 0.5, type: 'highpass', freq: 2500 });
+    for (let i = 0; i < 26; i++) {
+      noise({ at: 0.1 + Math.random() * 1.3, dur: 0.05 + Math.random() * 0.08, peak: 0.08 + Math.random() * 0.12, type: 'bandpass', freq: 400 + Math.random() * 1800, q: 2 });
+    }
+  },
+  /** Aufprall auf dem Boden */
+  slam() {
+    if (!ready()) return;
+    tone({ dur: 0.6, peak: 1, attack: 0.001, freq: 85, freqEnd: 30 });
+    noise({ dur: 0.3, peak: 0.7, type: 'lowpass', freq: 1200, freqEnd: 100 });
+    noise({ at: 0.02, dur: 0.6, peak: 0.25, type: 'bandpass', freq: 600, freqEnd: 200, q: 0.6 });
+  },
+  /** Impostor erwischt: Tusch */
+  caught() {
+    if (!ready()) return;
+    [0, 0.14, 0.28].forEach((at, i) =>
+      [523, 659, 784].forEach((f) => tone({ at, dur: i === 2 ? 0.9 : 0.12, peak: 0.08, type: 'square', freq: f * (i === 2 ? 2 : 1) })),
+    );
+    noise({ at: 0.28, dur: 0.9, peak: 0.15, type: 'highpass', freq: 5000 });
+  },
+  /** Daneben: traurige Posaune */
+  sadTrombone() {
+    if (!ready()) return;
+    [[392, 370], [370, 349], [349, 330], [330, 262]].forEach(([f, e], i) =>
+      tone({ at: i * 0.42, dur: i === 3 ? 1.1 : 0.4, peak: 0.12, attack: 0.03, type: 'sawtooth', freq: f, freqEnd: e }),
+    );
+  },
+  /** Trommelwirbel für die Auszählung */
+  drumroll(sec = 2.4) {
+    if (!ready()) return;
+    const n = Math.floor(sec / 0.045);
+    for (let i = 0; i < n; i++) noise({ at: i * 0.045, dur: 0.05, peak: 0.08 + (i / n) * 0.12, type: 'bandpass', freq: 1300, q: 0.9 });
+    tone({ at: sec, dur: 0.5, peak: 0.4, freq: 120, freqEnd: 50 });
+    noise({ at: sec, dur: 0.4, peak: 0.25, type: 'highpass', freq: 3000 });
+  },
   /** Ziegelstein fliegt heran und knallt gegen den Bildschirm */
   brick() {
     if (!ready()) return;
@@ -652,5 +692,20 @@ function playStep(n, t) {
       const f = midi(52 + chord.root + semi);
       voice(t, { freq: f, dur: 0.16, peak: 0.045, cutoff: 2400, cutEnd: 800, attack: 0.015, detune: (semi % 2 ? 5 : -5) });
     }
+  }
+}
+
+/** Kurzer Satz mit der Sprachausgabe des Browsers (tief, laut). */
+export function say(text, { pitch = 0.3, rate = 0.95 } = {}) {
+  if (typeof speechSynthesis === 'undefined' || volume <= 0) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'de-DE';
+    u.pitch = pitch;
+    u.rate = rate;
+    u.volume = Math.min(1, volume * 1.4);
+    speechSynthesis.speak(u);
+  } catch {
+    // ohne Sprachausgabe eben ohne Text
   }
 }

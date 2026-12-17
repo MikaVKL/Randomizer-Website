@@ -1,5 +1,5 @@
 import { Canvas, useFrame } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { SEAT_RADIUS, cardLandTime, polar, seatAngles } from '../layout.js';
 import Table from './Table.jsx';
@@ -13,6 +13,31 @@ import Wheel from './Wheel.jsx';
 import BarGuest from './BarGuest.jsx';
 import PokerTable, { usePokerDealStart } from './PokerTable.jsx';
 import Bartender from './Bartender.jsx';
+import Bouncer, { BOUNCER } from './Bouncer.jsx';
+import { VOTE_SUSPENSE_MS } from '../fx.js';
+
+/** Impostor richtig rausgewählt: Türsteher-Gag (start = performance.now() des Wand-Durchbruchs). */
+function useBouncerGag(room, angleOf) {
+  const result = room?.settings.mode === 'cards' ? room?.vote?.result : null;
+  const key = result?.impostor ? `${room.vote.round}:${result.accusedId}` : null;
+  const startRef = useRef({ key: null, start: 0 });
+  if (key && startRef.current.key !== key) {
+    startRef.current = { key, start: performance.now() - result.age + VOTE_SUSPENSE_MS };
+  }
+  const start = key ? startRef.current.start : 0;
+  const [, rerender] = useState(0);
+  useEffect(() => {
+    if (!key) return undefined;
+    const left = start + BOUNCER.end * 1000 - performance.now();
+    if (left <= 0) return undefined;
+    const timer = setTimeout(() => rerender((x) => x + 1), left + 50);
+    return () => clearTimeout(timer);
+  }, [key, start]);
+  if (!key || performance.now() > start + BOUNCER.end * 1000) return null;
+  const angle = angleOf.get(result.accusedId);
+  if (angle == null) return null;
+  return { start, id: result.accusedId, angle };
+}
 import { fx, untilFromMs } from '../fx.js';
 
 /**
@@ -174,6 +199,8 @@ export default function Scene({
         }
       : null;
 
+  const bouncer = useBouncerGag(room, angleOf);
+
   return (
     <div className="scene">
       <Canvas shadows gl={{ stencil: true }} dpr={[1, 2]} camera={{ fov: 55, near: 0.05, far: 60, position: [0, 3.4, 6] }}>
@@ -217,6 +244,7 @@ export default function Scene({
             onToggleHold={onPokerToggle}
           />
         )}
+        {bouncer && <Bouncer key={bouncer.start} start={bouncer.start} victimId={bouncer.id} angle={bouncer.angle} />}
         {players.map((p) => (
           <Seat
             key={p.id}

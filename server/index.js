@@ -205,6 +205,7 @@ function dealRound(room) {
   room.hue = randomInt(360); // gemeinsame Kartenfarbe dieser Runde
   room.dealOrder = participants.map((p) => p.id);
   room.kickedCards.clear();
+  room.vote = null; // neue Runde, neue Abstimmung
 
   // Bewusst ohne Rollen: Die Konsole des Hosts verrät nichts.
   console.log(`[${room.code}] Runde ${room.round} an ${participants.length} Spieler ausgeteilt`);
@@ -248,9 +249,65 @@ function publicState(room) {
     })),
     decks: [...getDecks().values()].map((d) => ({ id: d.id, name: d.name })),
     poker: room.settings.mode === 'poker' ? publicPoker(room) : null,
+    vote: publicVote(room),
     // Chips pro Spieler (Poker und Spielautomaten teilen sich das Konto)
     chips: Object.fromEntries(room.players.filter((p) => !p.kicked).map((p) => [p.id, liveChips(room, p)])),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Abstimmung: Wer ist der Impostor? (Karten-Modus, nach dem Austeilen)
+// ---------------------------------------------------------------------------
+/** Wer darf abstimmen: alle aus der Runde, die noch am Tisch sind. */
+function voters(room) {
+  return room.players.filter((p) => room.dealOrder.includes(p.id) && !p.kicked);
+}
+
+function publicVote(room) {
+  const v = room.vote;
+  if (!v || v.round !== room.round) return null;
+  return {
+    round: v.round,
+    // Während der Abstimmung nur WER schon abgestimmt hat, nicht für wen
+    voted: [...v.votes.keys()],
+    result: v.result ? { ...v.result, age: Date.now() - v.result.at } : null,
+  };
+}
+
+function finishVote(room) {
+  const v = room.vote;
+  if (!v || v.result) return;
+  const tally = {};
+  let skips = 0;
+  for (const target of v.votes.values()) {
+    if (target === 'skip') skips += 1;
+    else tally[target] = (tally[target] ?? 0) + 1;
+  }
+  const ranked = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+  const [top, second] = ranked;
+  // Rausgewählt wird nur, wer allein die meisten Stimmen hat (und mehr als "Überspringen")
+  const accusedId = top && (!second || top[1] > second[1]) && top[1] > skips ? top[0] : null;
+  const nameOf = (id) => room.players.find((p) => p.id === id)?.name ?? '?';
+  v.result = {
+    at: Date.now(),
+    votes: Object.fromEntries(v.votes),
+    tally,
+    skips,
+    accusedId,
+    accusedName: accusedId ? nameOf(accusedId) : null,
+    impostor: accusedId ? room.lastImpostors.has(accusedId) : null,
+    // Nach der Abstimmung wird aufgelöst, wer es wirklich war
+    impostors: [...room.lastImpostors].map(nameOf),
+  };
+  console.log(`[${room.code}] Abstimmung beendet${accusedId ? '' : ' (niemand rausgewählt)'}`);
+}
+
+/** Alle, die abstimmen können und verbunden sind, haben abgestimmt? */
+function maybeFinishVote(room) {
+  const v = room.vote;
+  if (!v || v.result) return;
+  const open = voters(room).filter((p) => isConnected(p) && !v.votes.has(p.id));
+  if (open.length === 0 && v.votes.size > 0) finishVote(room);
 }
 
 function broadcast(room) {
@@ -849,6 +906,7 @@ io.on('connection', (socket) => {
     if (['cards', 'wheel', 'poker'].includes(payload?.mode) && !isSpinning(room) && payload.mode !== s.mode) {
       if (room.phase === 'pack') closePack(room, 'lobby');
       if (s.mode === 'poker') endPoker(room); // Einsätze der laufenden Hand gehen zurück
+      room.vote = null;
       if (room.phase === 'poker') room.phase = 'lobby';
       s.mode = payload.mode;
     }
@@ -947,6 +1005,49 @@ io.on('connection', (socket) => {
     }
     const err = dealRound(room);
     reply(err ? { error: err } : { ok: true });
+  });
+
+  socket.on('vote:start', (_payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
+    const { room, player } = ctx;
+    if (room.hostId !== player.id) return reply({ error: 'Nur der Host kann die Abstimmung starten.' });
+    if (room.settings.mode !== 'cards' || room.phase !== 'dealt') return reply({ error: 'Erst Karten austeilen.' });
+    if (voters(room).length < 2) return reply({ error: 'Zum Abstimmen braucht es mindestens 2 Spieler.' });
+    room.vote = { round: room.round, votes: new Map(), result: null };
+    broadcast(room);
+    reply({ ok: true });
+  });
+
+  socket.on('vote:cast', (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
+    const { room, player } = ctx;
+    const v = room.vote;
+    if (!v || v.round !== room.round || v.result) return reply({ error: 'Gerade läuft keine Abstimmung.' });
+    if (!voters(room).includes(player)) return reply({ error: 'Du spielst diese Runde nicht mit.' });
+    const target = payload?.target;
+    const valid = target === 'skip' || (room.dealOrder.includes(target) && target !== player.id);
+    if (!valid) return reply({ error: 'Ungültige Stimme.' });
+    v.votes.set(player.id, target); // umentscheiden ist erlaubt, bis alle abgestimmt haben
+    maybeFinishVote(room);
+    broadcast(room);
+    reply({ ok: true });
+  });
+
+  socket.on('vote:end', (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
+    const { room, player } = ctx;
+    if (room.hostId !== player.id) return reply({ error: 'Nur der Host kann das.' });
+    if (!room.vote || room.vote.result) return reply({ ok: true });
+    if (payload?.cancel) room.vote = null;
+    else finishVote(room);
+    broadcast(room);
+    reply({ ok: true });
   });
 
   // Host zieht am Pack: Fortschritt live an alle anderen (nur Optik)
@@ -1269,6 +1370,7 @@ io.on('connection', (socket) => {
     }
     target.sockets.clear();
     if (room.poker?.hand) schedulePokerTurn(room);
+    maybeFinishVote(room);
     console.log(`[${room.code}] Spieler rausgeworfen`);
     broadcast(room); // alle anderen sehen die Animation
     target.kickTimer = setTimeout(() => {
@@ -1284,6 +1386,7 @@ io.on('connection', (socket) => {
     player.sockets.delete(socket.id);
     if (isConnected(player)) return;
     if (room.poker?.hand) schedulePokerTurn(room);
+    maybeFinishVote(room);
     broadcast(room);
     clearTimeout(player.disconnectTimer);
     player.disconnectTimer = setTimeout(() => {

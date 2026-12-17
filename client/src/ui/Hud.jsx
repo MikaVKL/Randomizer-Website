@@ -4,6 +4,7 @@ import DeckEditor from './DeckEditor.jsx';
 import { numberedPlayers } from './Console.jsx';
 import { spinElapsed } from '../wheelClock.js';
 import { getCustomMusic, getMusicOn, getVolume, onCustomMusic, onMusic, onVolume, setCustomMusic, setMusicOn, setVolume, wantMusic } from '../sound.js';
+import { StartVoteButton, VotePanel, VoteResult } from './Vote.jsx';
 import { PokerControls, PokerFeed, PokerPlayerTag, PokerResult } from './PokerPanel.jsx';
 
 /** Lautsprecher-Knopf mit Regler. */
@@ -297,6 +298,9 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
             </div>
           )}
           {status && <div className="status">{status}</div>}
+          {cardsMode && room.phase === 'dealt' && (
+            <VotePanel room={room} playerId={playerId} isHost={isHost} setError={setError} />
+          )}
           {pokerMode && room.phase !== 'pack' && (
             <PokerControls
               room={room}
@@ -524,6 +528,7 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
                     <button className="secondary" onClick={() => setEditing(true)}>
                       Karten bearbeiten
                     </button>
+                    {room.phase === 'dealt' && <StartVoteButton room={room} setError={setError} />}
                     {room.phase === 'pack' ? (
                       <button className="secondary" onClick={tearPack} title="Falls das Ziehen nicht klappt">
                         Pack aufreißen
@@ -547,6 +552,7 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
         </div>
       </div>
       {pokerMode && <PokerResult room={room} playerId={playerId} />}
+      {cardsMode && <VoteResult room={room} />}
       {editing && isHost && <DeckEditor room={room} onClose={() => setEditing(false)} />}
       {confirming && (
         <div className="overlay modal-backdrop" onClick={() => setConfirming(false)}>

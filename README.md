@@ -159,6 +159,14 @@ Der Server lost die Rollen aus und schickt jedem Spieler **nur seine eigene Kart
 Weder die Seite des Hosts noch die Server-Konsole zeigt Rollen an, und nichts wird gespeichert:
 Alles liegt nur im Arbeitsspeicher und ist nach dem Beenden weg.
 
+## Abstimmung: Wer ist der Impostor?
+
+- Nach dem Austeilen kann der Host auf **„Abstimmen“** klicken. Jeder aus der Runde wählt einen Mitspieler oder „Überspringen“; umentscheiden geht, bis alle abgestimmt haben.
+- Man sieht nur, *wer* schon abgestimmt hat. Wenn alle durch sind (oder der Host „Jetzt auswerten“ drückt), wird nach einem Trommelwirbel aufgelöst.
+- Rausgewählt wird, wer allein die meisten Stimmen hat. Danach steht da, wer wirklich Impostor war und wer für wen gestimmt hat.
+- **Impostor erwischt:** Ein Türsteher bricht durch die Wand, schnappt sich den Impostor und legt ihn per Suplex auf den Boden. Alle Kameras schauen kurz hin.
+- **Daneben:** traurige Posaune.
+
 ## Poker (Texas Hold'em)
 
 Unter **Einstellungen → ♠ Poker** wird der Tisch zum Pokertisch (No Limit Hold'em, 2–10 Spieler).

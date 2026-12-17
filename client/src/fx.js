@@ -105,3 +105,6 @@ export function untilFromMs(ms) {
 export function drunkStrength(level) {
   return level > 0 ? 1 + (Math.min(level, 5) - 1) * 0.4 : 0;
 }
+
+// Abstimmung: so lange wird nach dem Auszählen gezittert, bevor aufgelöst wird
+export const VOTE_SUSPENSE_MS = 2600;

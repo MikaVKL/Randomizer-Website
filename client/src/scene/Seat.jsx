@@ -10,6 +10,7 @@ import HellPit from './HellPit.jsx';
 import { BAR_TIMING, KICK_SECONDS, drunkStrength, fx, fxTime, gripAmount, holeOpen, shake, sinkDepth, untilFromMs } from '../fx.js';
 import { Smoke } from './Wheel.jsx';
 import { socket } from '../socket.js';
+import { suplexPose } from './Bouncer.jsx';
 import { sfx } from '../sound.js';
 
 export const SIZE_SCALE = { small: 0.62, normal: 1, big: 1.55 };
@@ -373,6 +374,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
   const sink = useRef();
   // Kick: lokaler Startzeitpunkt der Höllenfahrt
   const kickStart = useRef(null);
+  const grab = useRef();
   if (player.kicked && kickStart.current == null) kickStart.current = performance.now();
   useEffect(() => {
     if (!player.kicked) return;
@@ -535,6 +537,11 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       // zappeln, solange er sich noch festhält
       sink.current.rotation.z =
         (kickT == null ? 0 : Math.sin(kickT * 23) * 0.06 * Math.min(1, depth * 6)) + Math.sin(now / 650) * 0.07 * drunk;
+    }
+    // Türsteher-Suplex nach der Abstimmung
+    if (grab.current) {
+      const sp = fx.suplex;
+      suplexPose(sp && sp.id === player.id ? (now - sp.start) / 1000 : -1, grab.current);
     }
     const drinkRaw = (now - drinkAt) / 1000;
     const drinking = drinkRaw >= 0 && drinkRaw < DRINK_SECONDS;
@@ -756,6 +763,8 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         <boxGeometry args={[0.38, 0.52, 0.03]} />
       </mesh>
 
+      {/* Alles außer dem Stuhl: kann vom Türsteher gepackt werden */}
+      <group ref={grab}>
       {/* Monokel mit Kettchen (Position pro Frame: in der Hand, dann vor dem Auge) */}
       <group ref={monocle} visible={false}>
         <mesh position={[0, 0, 0]} material={mats.brass}>
@@ -936,6 +945,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
             </div>
           </Html>
         )}
+      </group>
       </group>
       </group>
     </group>
