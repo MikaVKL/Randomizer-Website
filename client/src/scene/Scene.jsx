@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { SEAT_RADIUS, cardLandTime, polar, seatAngles } from '../layout.js';
 import Table from './Table.jsx';
 import Dealer from './Dealer.jsx';
+import BoosterPack from './BoosterPack.jsx';
 import Seat from './Seat.jsx';
 import DealtCard from './DealtCard.jsx';
 import CameraRig from './CameraRig.jsx';
@@ -180,6 +181,16 @@ export default function Scene({
           hue={room?.phase === 'dealt' ? room.hue ?? 0 : 0}
           spin={wheelMode ? room.wheel.spin : null}
           activityKey={activityKey}
+        />
+        <BoosterPack
+          phase={wheelMode ? 'lobby' : room?.phase}
+          packRound={room?.packRound ?? 0}
+          round={room?.round}
+          isHost={room?.hostId === playerId}
+          hostAngle={angleOf.get(room?.hostId) ?? 0}
+          color={room?.settings.packColor ?? 'blue'}
+          deckName={room?.decks?.find((d) => d.id === room.settings.deck)?.name ?? ''}
+          hue={room?.hue ?? 0}
         />
         <Wheel active={!!wheelMode} entries={room?.wheel.entries ?? []} spin={wheelMode ? room.wheel.spin : null} />
 

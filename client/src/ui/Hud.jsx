@@ -147,6 +147,11 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
     if (res?.error) setError(res.error);
   };
   const setSettings = (patch) => socket.emit('room:settings', patch);
+  const tearPack = async () => {
+    setError('');
+    const res = await emitWithAck('pack:tear');
+    if (res?.error) setError(res.error);
+  };
   // Läuft schon eine Runde, erst nachfragen.
   const requestDeal = () => (room.phase === 'dealt' ? setConfirming(true) : deal());
   const copyLink = async () => {
@@ -170,6 +175,10 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
           : isHost
             ? 'Bereit? Dann dreh das Rad.'
             : `Warte, bis ${host?.name ?? 'der Host'} dreht …`;
+  } else if (room.phase === 'pack') {
+    status = isHost
+      ? 'Reiß das Booster-Pack auf: Zieh mit der Maus oben am Pack entlang.'
+      : `${host?.name ?? 'Der Host'} reißt das Booster-Pack auf …`;
   } else if (room.phase === 'lobby') {
     status = isHost ? 'Alle da? Dann teil die Karten aus.' : `Warte, bis ${host?.name ?? 'der Host'} austeilt …`;
   } else if (!inRound) {
@@ -289,6 +298,14 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
                 max={cap}
                 onChange={(v) => setSettings({ impostorMax: v })}
               />
+              {shownMin < shownMax && (
+                <ImpostorChances
+                  min={shownMin}
+                  max={shownMax}
+                  weights={room.settings.impostorWeights ?? []}
+                  onChange={(count, value) => setSettings({ impostorWeight: { count, value } })}
+                />
+              )}
               <label className="check" title="Wer Impostor ist, sieht auf seiner Karte die anderen Impostoren">
                 <input
                   type="checkbox"
@@ -305,6 +322,28 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
                 />
                 Selbstbedienung an der Bar
               </label>
+              <label className="check" title="Vor dem Austeilen liegt ein Booster-Pack auf dem Tisch, das du aufreißt">
+                <input
+                  type="checkbox"
+                  checked={room.settings.boosterPack !== false}
+                  onChange={(e) => setSettings({ boosterPack: e.target.checked })}
+                />
+                Booster-Pack aufreißen
+              </label>
+              {room.settings.boosterPack !== false && (
+                <div className="pack-colors" role="radiogroup" aria-label="Farbe des Booster-Packs">
+                  {PACK_COLORS.map((c) => (
+                    <button
+                      key={c.id}
+                      className={`swatch ${room.settings.packColor === c.id ? 'active' : ''}`}
+                      style={{ '--swatch': c.css }}
+                      title={c.label}
+                      aria-label={c.label}
+                      onClick={() => setSettings({ packColor: c.id })}
+                    />
+                  ))}
+                </div>
+              )}
               {room.decks.length > 1 && (
                 <select value={room.settings.deck ?? ''} onChange={(e) => setSettings({ deck: e.target.value })}>
                   {room.decks.map((d) => (
@@ -315,7 +354,7 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
                 </select>
               )}
               <div className="muted hint">
-                Liegen Min. und Max. auseinander, würfelt der Dealer die Anzahl jede Runde neu. Niemand erfährt sie.
+                Liegen Min. und Max. auseinander, würfelt der Dealer die Anzahl jede Runde neu – mit den eingestellten Chancen. Niemand erfährt sie.
               </div>
                 </>
               )}
@@ -351,13 +390,19 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
                     <button className="secondary" onClick={() => setEditing(true)}>
                       Karten bearbeiten
                     </button>
-                    <button
-                      className={inRound && hasCard ? 'secondary' : 'primary'}
-                      disabled={connectedCount < 2}
-                      onClick={requestDeal}
-                    >
-                      {room.phase === 'lobby' ? 'Karten austeilen' : 'Neu austeilen'}
-                    </button>
+                    {room.phase === 'pack' ? (
+                      <button className="secondary" onClick={tearPack} title="Falls das Ziehen nicht klappt">
+                        Pack aufreißen
+                      </button>
+                    ) : (
+                      <button
+                        className={inRound && hasCard ? 'secondary' : 'primary'}
+                        disabled={connectedCount < 2}
+                        onClick={requestDeal}
+                      >
+                        {room.phase === 'lobby' ? 'Karten austeilen' : 'Neu austeilen'}
+                      </button>
+                    )}
                   </>
                 )}
               </>
@@ -384,6 +429,41 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+const PACK_COLORS = [
+  { id: 'blue', label: 'Blau', css: '#3557d6' },
+  { id: 'purple', label: 'Lila', css: '#8146d8' },
+  { id: 'red', label: 'Rot', css: '#d63535' },
+];
+
+/** Regler je möglicher Impostor-Anzahl (zwischen min und max); zeigt die Chance in Prozent. */
+function ImpostorChances({ min, max, weights, onChange }) {
+  const rows = [];
+  for (let n = min; n <= max; n++) rows.push({ n, w: weights[n] ?? 5 });
+  const total = rows.reduce((sum, r) => sum + r.w, 0);
+  return (
+    <div className="chances">
+      <div className="muted">Chance je Anzahl</div>
+      {rows.map(({ n, w }) => (
+        <label key={n} className="chance-row">
+          <span>
+            {n} {n === 1 ? 'Impostor' : 'Impostoren'}
+          </span>
+          <input
+            type="range"
+            min="0"
+            max="10"
+            step="1"
+            value={w}
+            aria-label={`Chance für ${n} Impostoren`}
+            onChange={(e) => onChange(n, Number(e.target.value))}
+          />
+          <strong>{total > 0 ? Math.round((w / total) * 100) : Math.round(100 / rows.length)} %</strong>
+        </label>
+      ))}
     </div>
   );
 }

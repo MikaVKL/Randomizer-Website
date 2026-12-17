@@ -98,6 +98,25 @@ export const sfx = {
     // Aufliegen: gedämpftes, tiefes "Tapp"
     noise({ at: 0.17, dur: 0.06, peak: 0.12, attack: 0.008, type: 'lowpass', freq: 500 });
   },
+  /** Folie reißt ein Stück weiter (beim Ziehen am Booster-Pack) */
+  rip(strength = 0.5) {
+    if (!ready()) return;
+    const k = Math.min(1, Math.max(0.2, strength));
+    noise({ dur: 0.05 + 0.05 * k, peak: 0.07 + 0.1 * k, attack: 0.004, type: 'highpass', freq: 2600 + Math.random() * 1500, q: 0.7 });
+    noise({ at: 0.02, dur: 0.04, peak: 0.05 * k, attack: 0.003, type: 'bandpass', freq: 5200, q: 1.5 });
+  },
+  /** Pack ist ganz offen: lauter Riss, Knistern, Karten rutschen heraus */
+  packOpen() {
+    if (!ready()) return;
+    noise({ dur: 0.22, peak: 0.32, attack: 0.006, type: 'highpass', freq: 2200, q: 0.6 });
+    noise({ at: 0.03, dur: 0.18, peak: 0.14, attack: 0.01, type: 'bandpass', freq: 4800, freqEnd: 2600, q: 1.2 });
+    for (let i = 0; i < 6; i++) {
+      noise({ at: 0.18 + i * 0.045 + Math.random() * 0.02, dur: 0.03, peak: 0.06, attack: 0.003, type: 'highpass', freq: 3500 + Math.random() * 2500 });
+    }
+    noise({ at: 0.3, dur: 0.25, peak: 0.12, attack: 0.04, type: 'bandpass', freq: 1100, freqEnd: 600, q: 0.6 });
+    tone({ at: 0.32, dur: 0.5, peak: 0.05, freq: 1320, freqEnd: 1760 });
+    tone({ at: 0.4, dur: 0.6, peak: 0.04, freq: 1980, freqEnd: 2640 });
+  },
   /** Karte vom Tisch aufnehmen oder ablegen: leises Papierrascheln */
   pickup() {
     if (!ready()) return;

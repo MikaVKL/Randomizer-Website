@@ -14,6 +14,9 @@ const DIST_DIR = path.join(__dirname, '..', 'dist');
 
 const MAX_PLAYERS = 10;
 const HOST_HANDOFF_MS = 30_000;
+const PACK_AUTO_OPEN_MS = 30_000; // Reißt der Host das Booster-Pack nicht auf, öffnet es sich von selbst
+const PACK_COLORS = new Set(['blue', 'purple', 'red']);
+const MAX_WEIGHT = 10; // Chance je Impostor-Anzahl: 0 (nie) bis 10
 const EMPTY_ROOM_TTL_MS = 15 * 60_000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 // Geheime Figuren (müssen zu client/src/scene/skins.jsx passen)
@@ -133,12 +136,83 @@ function cleanWheelText(text) {
     .slice(0, MAX_WHEEL_ENTRIES);
 }
 
+/** Warum gerade nicht ausgeteilt werden kann (oder null). */
+function dealProblem(room) {
+  if (room.players.filter(isSeated).length < 2) return 'Es müssen mindestens 2 Spieler am Tisch sitzen.';
+  const decks = getDecks();
+  if (!(decks.get(room.settings.deck) ?? decks.values().next().value)) return 'Kein gültiges Kartenset gefunden.';
+  return null;
+}
+
+/** Anzahl Impostoren dieser Runde: zwischen min und max, gewichtet nach den eingestellten Chancen. */
+function rollImpostorCount(settings, playerCount) {
+  const max = Math.min(settings.impostorMax, playerCount);
+  const min = Math.min(settings.impostorMin, max);
+  const options = [];
+  for (let n = min; n <= max; n++) options.push({ n, w: Math.max(0, settings.impostorWeights?.[n] ?? 5) });
+  const total = options.reduce((sum, o) => sum + o.w, 0);
+  if (total <= 0) return options[randomInt(options.length)].n; // alle auf 0: gleich verteilt
+  let r = randomInt(total);
+  for (const o of options) {
+    if (r < o.w) return o.n;
+    r -= o.w;
+  }
+  return max;
+}
+
+function closePack(room, phase) {
+  clearTimeout(room.packTimer);
+  room.packTimer = null;
+  if (room.phase === 'pack') room.phase = phase;
+}
+
+/** Pack ist offen: jetzt wirklich austeilen. */
+function openPack(room) {
+  if (room.phase !== 'pack' || !rooms.has(room.code)) return null;
+  closePack(room, 'lobby');
+  const err = dealRound(room);
+  if (err) broadcast(room);
+  return err;
+}
+
+function dealRound(room) {
+  const problem = dealProblem(room);
+  if (problem) return problem;
+  const participants = room.players.filter(isSeated);
+  const decks = getDecks();
+  const deck = decks.get(room.settings.deck) ?? decks.values().next().value;
+
+  const impostorCount = rollImpostorCount(room.settings, participants.length);
+  // Wer letzte Runde Impostor war, wird seltener erneut gezogen (Gewicht 1 statt 3).
+  const impostors = pickWeighted(participants, impostorCount, (p) => (room.lastImpostors.has(p.id) ? 1 : 3));
+
+  const cards = buildCards(deck, impostors, participants, room.settings.revealTeammates);
+  for (const p of room.players) {
+    p.card = cards.get(p) ?? null;
+    if (p.look) p.look.holding = false;
+  }
+
+  room.lastImpostors = new Set([...impostors].map((p) => p.id));
+  room.round += 1;
+  room.phase = 'dealt';
+  room.hue = randomInt(360); // gemeinsame Kartenfarbe dieser Runde
+  room.dealOrder = participants.map((p) => p.id);
+  room.kickedCards.clear();
+
+  // Bewusst ohne Rollen: Die Konsole des Hosts verrät nichts.
+  console.log(`[${room.code}] Runde ${room.round} an ${participants.length} Spieler ausgeteilt`);
+  broadcast(room);
+  for (const p of participants) sendCard(room, p);
+  return null;
+}
+
 function publicState(room) {
   return {
     code: room.code,
     hostId: room.hostId,
     round: room.round,
     phase: room.phase,
+    packRound: room.packRound ?? 0,
     settings: room.settings,
     spotlight: room.spotlight ?? null,
     wheel: {
@@ -211,6 +285,7 @@ function removePlayer(room, player) {
   room.players = room.players.filter((p) => p !== player);
   if (room.spotlight === player.id) room.spotlight = null;
   if (room.players.length === 0) {
+    clearTimeout(room.packTimer);
     rooms.delete(room.code);
     console.log(`[${room.code}] Raum geschlossen`);
     return;
@@ -314,7 +389,18 @@ io.on('connection', (socket) => {
       players: [],
       round: 0,
       phase: 'lobby',
-      settings: { mode: 'cards', impostorMin: 1, impostorMax: 1, revealTeammates: false, selfService: true, deck: firstDeck },
+      settings: {
+        mode: 'cards',
+        impostorMin: 1,
+        impostorMax: 1,
+        // Gewicht je Anzahl (Index = Anzahl Impostoren); gleich = alle gleich wahrscheinlich
+        impostorWeights: Array(MAX_PLAYERS + 1).fill(5),
+        revealTeammates: false,
+        selfService: true,
+        boosterPack: true,
+        packColor: 'blue',
+        deck: firstDeck,
+      },
       wheel: { entries: [], spin: null, spins: 0 },
       hue: 0,
       dealOrder: [],
@@ -443,7 +529,16 @@ io.on('connection', (socket) => {
     }
     if (typeof payload?.revealTeammates === 'boolean') s.revealTeammates = payload.revealTeammates;
     if (typeof payload?.selfService === 'boolean') s.selfService = payload.selfService;
-    if ((payload?.mode === 'cards' || payload?.mode === 'wheel') && !isSpinning(room)) s.mode = payload.mode;
+    if (typeof payload?.boosterPack === 'boolean') s.boosterPack = payload.boosterPack;
+    if (PACK_COLORS.has(payload?.packColor)) s.packColor = payload.packColor;
+    const w = payload?.impostorWeight;
+    if (w && Number.isInteger(w.count) && Number.isInteger(w.value) && w.count >= 0 && w.count <= MAX_PLAYERS) {
+      s.impostorWeights[w.count] = Math.min(MAX_WEIGHT, Math.max(0, w.value));
+    }
+    if ((payload?.mode === 'cards' || payload?.mode === 'wheel') && !isSpinning(room)) {
+      s.mode = payload.mode;
+      if (s.mode === 'wheel' && room.phase === 'pack') closePack(room, 'lobby');
+    }
     if (typeof payload?.deck === 'string' && getDecks().has(payload.deck)) {
       room.settings.deck = payload.deck;
     }
@@ -517,39 +612,40 @@ io.on('connection', (socket) => {
     const { room, player } = ctx;
     if (room.hostId !== player.id) return reply({ error: 'Nur der Host kann austeilen.' });
     if (room.settings.mode !== 'cards') return reply({ error: 'Erst in den Karten-Modus wechseln.' });
+    const problem = dealProblem(room);
+    if (problem) return reply({ error: problem });
 
-    const participants = room.players.filter(isSeated);
-    if (participants.length < 2) return reply({ error: 'Es müssen mindestens 2 Spieler am Tisch sitzen.' });
-
-    const decks = getDecks();
-    const deck = decks.get(room.settings.deck) ?? decks.values().next().value;
-    if (!deck) return reply({ error: 'Kein gültiges Kartenset gefunden.' });
-
-    // Anzahl pro Runde zufällig zwischen Minimum und Maximum (höchstens alle Spieler)
-    const max = Math.min(room.settings.impostorMax, participants.length);
-    const min = Math.min(room.settings.impostorMin, max);
-    const impostorCount = min + randomInt(max - min + 1);
-    // Wer letzte Runde Impostor war, wird seltener erneut gezogen (Gewicht 1 statt 3).
-    const impostors = pickWeighted(participants, impostorCount, (p) => (room.lastImpostors.has(p.id) ? 1 : 3));
-
-    const cards = buildCards(deck, impostors, participants, room.settings.revealTeammates);
-    for (const p of room.players) {
-      p.card = cards.get(p) ?? null;
-      if (p.look) p.look.holding = false;
+    if (room.settings.boosterPack) {
+      // Erst liegt ein versiegeltes Pack auf dem Tisch; ausgeteilt wird beim Aufreißen.
+      if (room.phase !== 'pack') {
+        room.phase = 'pack';
+        room.packRound = (room.packRound ?? 0) + 1;
+        clearTimeout(room.packTimer);
+        room.packTimer = setTimeout(() => openPack(room), PACK_AUTO_OPEN_MS);
+        broadcast(room);
+      }
+      return reply({ ok: true, pack: true });
     }
+    const err = dealRound(room);
+    reply(err ? { error: err } : { ok: true });
+  });
 
-    room.lastImpostors = new Set([...impostors].map((p) => p.id));
-    room.round += 1;
-    room.phase = 'dealt';
-    room.hue = randomInt(360); // gemeinsame Kartenfarbe dieser Runde
-    room.dealOrder = participants.map((p) => p.id);
-    room.kickedCards.clear();
+  // Host zieht am Pack: Fortschritt live an alle anderen (nur Optik)
+  socket.on('pack:progress', (payload) => {
+    const ctx = context();
+    if (!ctx || ctx.room.hostId !== ctx.player.id || ctx.room.phase !== 'pack') return;
+    const p = Number(payload?.p);
+    if (!Number.isFinite(p)) return;
+    socket.to(ctx.room.code).volatile.emit('packProgress', { p: Math.min(1, Math.max(0, p)), round: ctx.room.packRound });
+  });
 
-    // Bewusst ohne Rollen: Die Konsole des Hosts verrät nichts.
-    console.log(`[${room.code}] Runde ${room.round} an ${participants.length} Spieler ausgeteilt`);
-    broadcast(room);
-    for (const p of participants) sendCard(room, p);
-    reply({ ok: true });
+  socket.on('pack:tear', (_payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx || ctx.room.hostId !== ctx.player.id) return reply({ error: 'Nur der Host kann das Pack öffnen.' });
+    if (ctx.room.phase !== 'pack') return reply({ ok: true });
+    const err = openPack(ctx.room);
+    reply(err ? { error: err } : { ok: true });
   });
 
   // --- Glücksrad (nur Host) -------------------------------------------------
@@ -776,7 +872,7 @@ io.on('connection', (socket) => {
     player.disconnectTimer = setTimeout(() => {
       if (isConnected(player) || !room.players.includes(player)) return;
       // In der Lobby wird der Platz frei, während einer Runde bleibt er für einen Rejoin reserviert.
-      if (room.phase === 'lobby') return removePlayer(room, player);
+      if (room.phase === 'lobby' || room.phase === 'pack') return removePlayer(room, player);
       passHostIfNeeded(room);
       broadcast(room);
     }, HOST_HANDOFF_MS);
