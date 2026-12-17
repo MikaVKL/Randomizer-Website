@@ -13,7 +13,6 @@ const PORT = Number(process.env.PORT) || 3000;
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 
 const MAX_PLAYERS = 10;
-const MAX_IMPOSTORS = 5;
 const HOST_HANDOFF_MS = 30_000;
 const EMPTY_ROOM_TTL_MS = 15 * 60_000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -430,7 +429,7 @@ io.on('connection', (socket) => {
     if (!ctx || ctx.room.hostId !== ctx.player.id) return;
     const { room } = ctx;
     const s = room.settings;
-    const clampCount = (v) => Math.min(MAX_IMPOSTORS, Math.max(0, v));
+    const clampCount = (v) => Math.min(MAX_PLAYERS, Math.max(0, v)); // 0 bis alle
     const min = Number(payload?.impostorMin);
     const max = Number(payload?.impostorMax);
     // Minimum und Maximum schieben sich gegenseitig, damit immer min <= max gilt.
@@ -526,8 +525,8 @@ io.on('connection', (socket) => {
     const deck = decks.get(room.settings.deck) ?? decks.values().next().value;
     if (!deck) return reply({ error: 'Kein gültiges Kartenset gefunden.' });
 
-    // Anzahl pro Runde zufällig zwischen Minimum und Maximum (höchstens Spieler - 1)
-    const max = Math.min(room.settings.impostorMax, participants.length - 1);
+    // Anzahl pro Runde zufällig zwischen Minimum und Maximum (höchstens alle Spieler)
+    const max = Math.min(room.settings.impostorMax, participants.length);
     const min = Math.min(room.settings.impostorMin, max);
     const impostorCount = min + randomInt(max - min + 1);
     // Wer letzte Runde Impostor war, wird seltener erneut gezogen (Gewicht 1 statt 3).

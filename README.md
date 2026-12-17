@@ -56,7 +56,7 @@ Das baut die Seite, startet den Server und öffnet zwei Tunnel gleichzeitig: Clo
 
 ### Runden-Einstellungen (Host, Button **Einstellungen**)
 
-- **Impostoren min./max.**: Liegen beide auseinander (z. B. 0 bis 3), würfelt der Dealer die Anzahl jede Runde neu.
+- **Impostoren min./max.**: Liegen beide auseinander (z. B. 0 bis 3), würfelt der Dealer die Anzahl jede Runde neu. Einstellbar von 0 (niemand) bis zur Spielerzahl (alle sind Impostor).
   Niemand erfährt sie, auch der Host nicht. Es gibt höchstens Spieler − 1 Impostoren.
 - **Impostoren sehen sich gegenseitig**: Impostoren sehen auf ihrer Karte, wer noch Impostor ist.
 - Kartenset auswählen (wenn es mehrere gibt).

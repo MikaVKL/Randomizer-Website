@@ -98,8 +98,6 @@ function WheelEditor({ entries, disabled }) {
   );
 }
 
-const MAX_IMPOSTORS = 5;
-
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
@@ -132,8 +130,8 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
   const myBonkS = Math.ceil((room.players.find((p) => p.id === playerId)?.bonkMs ?? 0) / 1000);
   const numberOf = new Map(numberedPlayers(room).map((e) => [e.player.id, e.n]));
   const { impostorMin, impostorMax, revealTeammates } = room.settings;
-  // Mehr als Spieler - 1 geht nicht; der Server begrenzt beim Austeilen genauso.
-  const cap = Math.max(1, Math.min(MAX_IMPOSTORS, connectedCount - 1));
+  // Bis zu allen Spielern; der Server begrenzt beim Austeilen genauso.
+  const cap = Math.max(1, connectedCount);
   const shownMax = Math.min(impostorMax, cap);
   const shownMin = Math.min(impostorMin, shownMax);
   const impostorText =
