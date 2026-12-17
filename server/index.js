@@ -473,8 +473,26 @@ function scheduleNextPokerHand(room) {
   pk.nextTimer = setTimeout(() => {
     pk.nextAt = 0;
     if (!rooms.has(room.code) || room.settings.mode !== 'poker' || pk.paused || pk.hand) return;
-    if (startPokerHand(room)) broadcast(room); // zu wenige Spieler: einfach stehen bleiben
+    if (room.settings.boosterPack) beginPokerPack(room);
+    else if (startPokerHand(room)) broadcast(room); // zu wenige Spieler: einfach stehen bleiben
   }, POKER_NEXT_HAND_MS);
+}
+
+/** Booster-Pack vor der nächsten Hand hinlegen. Gibt eine Fehlermeldung zurück oder null. */
+function beginPokerPack(room) {
+  if (room.phase === 'pack') return null;
+  const ready = room.players.filter((p) => isSeated(p) && chipsOf(room, p) > 0).length;
+  if (ready < 2) {
+    broadcast(room);
+    return 'Es brauchen mindestens 2 Spieler Chips.';
+  }
+  stopPokerTimers(room);
+  room.phase = 'pack';
+  room.packRound = (room.packRound ?? 0) + 1;
+  clearTimeout(room.packTimer);
+  room.packTimer = setTimeout(() => openPack(room), PACK_AUTO_OPEN_MS);
+  broadcast(room);
+  return null;
 }
 
 /** Poker verlassen: Einsätze einer laufenden Hand gehen zurück. */
@@ -885,17 +903,8 @@ io.on('connection', (socket) => {
     if (room.poker.hand) return reply({ error: 'Die Hand läuft noch.' });
     room.poker.paused = false;
     if (room.settings.boosterPack) {
-      if (room.phase !== 'pack') {
-        const ready = room.players.filter((p) => isSeated(p) && chipsOf(room, p) > 0).length;
-        if (ready < 2) return reply({ error: 'Es brauchen mindestens 2 Spieler Chips.' });
-        stopPokerTimers(room);
-        room.phase = 'pack';
-        room.packRound = (room.packRound ?? 0) + 1;
-        clearTimeout(room.packTimer);
-        room.packTimer = setTimeout(() => openPack(room), PACK_AUTO_OPEN_MS);
-        broadcast(room);
-      }
-      return reply({ ok: true, pack: true });
+      const err = beginPokerPack(room);
+      return reply(err ? { error: err } : { ok: true, pack: true });
     }
     const err = startPokerHand(room);
     reply(err ? { error: err } : { ok: true });

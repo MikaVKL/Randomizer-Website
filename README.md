@@ -159,6 +159,19 @@ Der Server lost die Rollen aus und schickt jedem Spieler **nur seine eigene Kart
 Weder die Seite des Hosts noch die Server-Konsole zeigt Rollen an, und nichts wird gespeichert:
 Alles liegt nur im Arbeitsspeicher und ist nach dem Beenden weg.
 
+## Poker (Texas Hold'em)
+
+Unter **Einstellungen → ♠ Poker** wird der Tisch zum Pokertisch (No Limit Hold'em, 2–10 Spieler).
+
+- Jeder startet mit Chips (500–5.000, einstellbar), die Blinds sind 5/10 bis 50/100. Der Tisch merkt sich die Chips pro Name, auch nach Neuladen.
+- Der Dealer verteilt je zwei Karten; deine siehst nur du (unten im Fenster und vor dir auf dem Tisch).
+- Unten: **Passen**, **Checken/Mitgehen**, **Erhöhen** (Regler mit Min, ½ Pot, Pot, Alles) und **All-in**.
+- Wer 30 Sekunden nichts macht, checkt oder passt automatisch (wer weg ist, schon nach 4 Sekunden).
+- Nach jeder Hand zeigt ein Banner den Gewinner und die Gewinnerhand; ab Full House gibt es die „Krasse Hand!“-Show. Nebenpots bei All-in werden richtig aufgeteilt.
+- Die nächste Hand startet automatisch nach ein paar Sekunden (der Host kann pausieren). Mit „Booster-Pack vor jeder Hand“ reißt der Host vorher ein Pack auf.
+- Pleite? „Neue Chips holen“. Der Host kann alle Chips zurücksetzen.
+- Kartendesign „Nachtblau“: eigene Gestaltung, Bilder in `client/public/poker/`.
+
 ## Karten anpassen (Buffs & Debuffs)
 
 Als Host klickst du am Tisch auf **Karten bearbeiten**. Dort kannst du:

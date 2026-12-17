@@ -21,6 +21,7 @@ export default function App() {
   const [playerId, setPid] = useState(getPlayerId);
   const [room, setRoom] = useState(null);
   const [card, setCard] = useState(null);
+  const [pokerHole, setPokerHole] = useState(null); // { handNo, cards } – nur die eigenen
   const [connected, setConnected] = useState(socket.connected);
   const [secretOpen, setSecretOpen] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
@@ -49,6 +50,7 @@ export default function App() {
     setSavedRoom(null);
     setRoom(null);
     setCard(null);
+    setPokerHole(null);
     setPeeking(false);
     lastRound.current = null;
   }, []);
@@ -89,6 +91,7 @@ export default function App() {
 
     socket.on('room:state', onState);
     socket.on('card', setCard);
+    socket.on('poker:hole', setPokerHole);
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('kicked', onKicked);
@@ -96,6 +99,7 @@ export default function App() {
     return () => {
       socket.off('room:state', onState);
       socket.off('card', setCard);
+      socket.off('poker:hole', setPokerHole);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('kicked', onKicked);
@@ -229,6 +233,7 @@ export default function App() {
         onLook={onLook}
         onSecret={() => setSecretOpen(true)}
         fallStart={kicked?.at ?? null}
+        pokerHole={pokerHole}
       />
       {room && lookHint && <div className="look-hint">Maus bewegen (Handy: ziehen) zum Umschauen</div>}
       {kicked ? (
@@ -259,6 +264,7 @@ export default function App() {
           onTogglePeek={togglePeek}
           onFlip={requestFlip}
           onLeave={leave}
+          pokerHole={pokerHole}
         />
       ) : (
         <Landing onCreate={create} onJoin={join} connected={connected} />

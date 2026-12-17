@@ -4,6 +4,7 @@ import DeckEditor from './DeckEditor.jsx';
 import { numberedPlayers } from './Console.jsx';
 import { spinElapsed } from '../wheelClock.js';
 import { getVolume, onVolume, setVolume } from '../sound.js';
+import { PokerControls, PokerPlayerTag, PokerResult } from './PokerPanel.jsx';
 
 /** Lautsprecher-Knopf mit Regler. */
 function VolumeControl() {
@@ -108,13 +109,15 @@ async function copyText(text) {
   }
 }
 
-export default function Hud({ room, playerId, hasCard, cardReady, held, flippedOnce, onTogglePeek, onFlip, onLeave }) {
+export default function Hud({ room, playerId, hasCard, cardReady, held, flippedOnce, onTogglePeek, onFlip, onLeave, pokerHole }) {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const wheelMode = room.settings.mode === 'wheel';
+  const pokerMode = room.settings.mode === 'poker' && !!room.poker;
+  const cardsMode = !wheelMode && !pokerMode;
   const { spinning, winner } = useSpinState(wheelMode ? room.wheel.spin : null);
   const spin = async () => {
     setError('');
@@ -125,7 +128,7 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
   const isHost = room.hostId === playerId;
   const host = room.players.find((p) => p.id === room.hostId);
   const connectedCount = room.players.filter((p) => p.connected).length;
-  const inRound = !wheelMode && room.phase === 'dealt' && room.dealOrder.includes(playerId);
+  const inRound = cardsMode && room.phase === 'dealt' && room.dealOrder.includes(playerId);
   const myShots = room.players.find((p) => p.id === playerId)?.shots ?? 0;
   const myBonkS = Math.ceil((room.players.find((p) => p.id === playerId)?.bonkMs ?? 0) / 1000);
   const numberOf = new Map(numberedPlayers(room).map((e) => [e.player.id, e.n]));
@@ -175,6 +178,8 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
           : isHost
             ? 'Bereit? Dann dreh das Rad.'
             : `Warte, bis ${host?.name ?? 'der Host'} dreht …`;
+  } else if (pokerMode && room.phase !== 'pack') {
+    status = null;
   } else if (room.phase === 'pack') {
     status = isHost
       ? 'Reiß das Booster-Pack auf: Zieh mit der Maus oben am Pack entlang.'
@@ -221,14 +226,15 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
               {p.name}
               {p.id === playerId && <span className="muted"> (du)</span>}
               {!p.connected && <span className="muted"> · weg</span>}
+              {pokerMode && <PokerPlayerTag room={room} player={p} />}
             </li>
           ))}
         </ul>
       </div>
 
       <div className="hud-bottom">
-        <div className="panel controls">
-          {!wheelMode && room.phase === 'dealt' && (
+        <div className={`panel controls ${pokerMode ? 'poker-wide' : ''}`}>
+          {cardsMode && room.phase === 'dealt' && (
             <div className="muted round-info">
               Runde {room.round} · {impostorText}
               {revealTeammates && ' · Impostoren kennen sich'}
@@ -241,6 +247,9 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
             </div>
           )}
           {status && <div className="status">{status}</div>}
+          {pokerMode && room.phase !== 'pack' && (
+            <PokerControls room={room} playerId={playerId} hole={pokerHole} isHost={isHost} setError={setError} />
+          )}
           {myShots > 0 && (
             <div className="shot-offer">
               🥃 {myShots === 1 ? 'Ein Shot steht' : `${myShots} Shots stehen`} für dich bereit.{' '}
@@ -268,11 +277,18 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
               <div className="mode-switch" role="group" aria-label="Modus">
                 <span className="muted">Modus</span>
                 <button
-                  className={`small ${!wheelMode ? 'active' : ''}`}
+                  className={`small ${cardsMode ? 'active' : ''}`}
                   disabled={spinning}
                   onClick={() => setSettings({ mode: 'cards' })}
                 >
                   🃏 Karten
+                </button>
+                <button
+                  className={`small ${pokerMode ? 'active' : ''}`}
+                  disabled={spinning}
+                  onClick={() => setSettings({ mode: 'poker' })}
+                >
+                  ♠ Poker
                 </button>
                 <button
                   className={`small ${wheelMode ? 'active' : ''}`}
@@ -282,7 +298,54 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
                   🎡 Glücksrad
                 </button>
               </div>
-              {!wheelMode && (
+              {pokerMode && (
+                <>
+                  <label className="select-row">
+                    <span className="muted">Blinds</span>
+                    <select value={room.settings.pokerBlind} onChange={(e) => setSettings({ pokerBlind: Number(e.target.value) })}>
+                      {[10, 20, 50, 100].map((b) => (
+                        <option key={b} value={b}>
+                          {b / 2}/{b}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="select-row">
+                    <span className="muted">Start-Chips</span>
+                    <select
+                      value={room.settings.pokerStartChips}
+                      onChange={(e) => setSettings({ pokerStartChips: Number(e.target.value) })}
+                    >
+                      {[500, 1000, 2000, 5000].map((c) => (
+                        <option key={c} value={c}>
+                          {c.toLocaleString('de-DE')}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="check" title="Vor jeder Hand liegt ein Booster-Pack auf dem Tisch, das du aufreißt">
+                    <input
+                      type="checkbox"
+                      checked={room.settings.boosterPack !== false}
+                      onChange={(e) => setSettings({ boosterPack: e.target.checked })}
+                    />
+                    Booster-Pack vor jeder Hand
+                  </label>
+                  <button
+                    className="small"
+                    disabled={room.poker.live}
+                    onClick={() => {
+                      if (confirm('Alle Chips auf den Startwert zurücksetzen?')) emitWithAck('poker:reset');
+                    }}
+                  >
+                    Chips zurücksetzen
+                  </button>
+                  <div className="muted hint">
+                    Texas Hold'em ohne Limit. Die Chips merkt sich der Tisch pro Name. Wer 30 s nichts macht, checkt oder passt automatisch.
+                  </div>
+                </>
+              )}
+              {cardsMode && (
                 <>
               <Stepper
                 label="Impostoren min."
@@ -385,7 +448,12 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
                 <button className={`secondary ${settingsOpen ? 'active' : ''}`} onClick={() => setSettingsOpen((v) => !v)}>
                   Einstellungen
                 </button>
-                {!wheelMode && (
+                {pokerMode && room.phase === 'pack' && (
+                  <button className="secondary" onClick={tearPack} title="Falls das Ziehen nicht klappt">
+                    Pack aufreißen
+                  </button>
+                )}
+                {cardsMode && (
                   <>
                     <button className="secondary" onClick={() => setEditing(true)}>
                       Karten bearbeiten
@@ -408,10 +476,11 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
               </>
             )}
           </div>
-          {isHost && !wheelMode && connectedCount < 2 && <div className="muted hint">Mindestens 2 Spieler nötig.</div>}
+          {isHost && cardsMode && connectedCount < 2 && <div className="muted hint">Mindestens 2 Spieler nötig.</div>}
           {error && <div className="error">{error}</div>}
         </div>
       </div>
+      {pokerMode && <PokerResult room={room} playerId={playerId} />}
       {editing && isHost && <DeckEditor room={room} onClose={() => setEditing(false)} />}
       {confirming && (
         <div className="overlay modal-backdrop" onClick={() => setConfirming(false)}>

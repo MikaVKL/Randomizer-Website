@@ -11,6 +11,7 @@ import CameraRig from './CameraRig.jsx';
 import Room from './Room.jsx';
 import Wheel from './Wheel.jsx';
 import BarGuest from './BarGuest.jsx';
+import PokerTable, { usePokerDealStart } from './PokerTable.jsx';
 import Bartender from './Bartender.jsx';
 import { fx, untilFromMs } from '../fx.js';
 
@@ -135,8 +136,12 @@ export default function Scene({
   onLook,
   onSecret,
   fallStart = null,
+  pokerHole = null,
 }) {
   const wheelMode = room?.settings.mode === 'wheel';
+  const pokerMode = room?.settings.mode === 'poker';
+  const poker = pokerMode ? room.poker : null;
+  const pokerDealStart = usePokerDealStart(poker?.handNo);
   const players = room?.players ?? [];
   const angles = seatAngles(players.length);
   const angleOf = new Map(players.map((p, i) => [p.id, angles[i]]));
@@ -145,13 +150,20 @@ export default function Scene({
   const spotAngle = room?.spotlight ? angleOf.get(room.spotlight) ?? null : null;
   const drunkUntil = useMemo(() => untilFromMs(me?.drunkMs ?? 0), [me?.drunkMs]);
   // Für den Dealer: wann ist zuletzt etwas passiert? (sonst schaut er auf die Uhr)
-  const activityKey = `${room?.round}:${room?.settings.mode}:${room?.wheel.spin?.at}:${players.length}`;
+  const activityKey = `${room?.round}:${room?.settings.mode}:${room?.wheel.spin?.at}:${players.length}:${room?.poker?.handNo}:${room?.poker?.hand?.pot}`;
   const dealt =
-    room?.phase === 'dealt' && !wheelMode
+    room?.phase === 'dealt' && room.settings.mode === 'cards'
       ? room.dealOrder.map((id, index) => ({ id, index, angle: angleOf.get(id) })).filter((d) => d.angle != null)
       : [];
 
   // Kurz bevor die eigene Karte landet: Blick dorthin und leicht heranzoomen (nur bei live gesehenem Austeilen)
+  // Poker: Dealer wischt jedem Spieler zwei Karten zu (zwei Runden)
+  const pokerTargets = useMemo(() => {
+    const seats = poker?.hand?.seats ?? [];
+    const a = seats.map((s) => angleOf.get(s.id)).filter((x) => x != null);
+    return [...a, ...a];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [poker?.handNo, players.length]);
   const myDeal = dealt.find((d) => d.id === playerId);
   const focus =
     myDeal && Number.isFinite(dealStart)
@@ -176,16 +188,16 @@ export default function Scene({
 
         <Table spots={angles} />
         <Dealer
-          targets={dealt.map((d) => d.angle)}
-          dealStart={dealStart}
-          hue={room?.phase === 'dealt' ? room.hue ?? 0 : 0}
+          targets={pokerMode ? pokerTargets : dealt.map((d) => d.angle)}
+          dealStart={pokerMode ? pokerDealStart : dealStart}
+          hue={room?.phase === 'dealt' || pokerMode ? room.hue ?? 0 : 0}
           spin={wheelMode ? room.wheel.spin : null}
           activityKey={activityKey}
         />
         <BoosterPack
-          phase={wheelMode ? 'lobby' : room?.phase}
+          phase={wheelMode ? 'lobby' : room?.phase === 'poker' ? 'dealt' : room?.phase}
           packRound={room?.packRound ?? 0}
-          round={room?.round}
+          round={pokerMode ? poker?.handNo : room?.round}
           isHost={room?.hostId === playerId}
           color={room?.settings.packColor ?? 'blue'}
           deckName={room?.decks?.find((d) => d.id === room.settings.deck)?.name ?? ''}
@@ -193,6 +205,9 @@ export default function Scene({
         />
         <Wheel active={!!wheelMode} entries={room?.wheel.entries ?? []} spin={wheelMode ? room.wheel.spin : null} />
 
+        {pokerMode && (
+          <PokerTable poker={poker} hole={pokerHole} playerId={playerId} angleOf={angleOf} dealStart={pokerDealStart} />
+        )}
         {players.map((p) => (
           <Seat
             key={p.id}
