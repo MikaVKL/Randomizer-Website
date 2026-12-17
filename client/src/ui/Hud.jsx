@@ -3,15 +3,17 @@ import { socket, emitWithAck } from '../socket.js';
 import DeckEditor from './DeckEditor.jsx';
 import { numberedPlayers } from './Console.jsx';
 import { spinElapsed } from '../wheelClock.js';
-import { getVolume, onVolume, setVolume } from '../sound.js';
+import { getMusicOn, getVolume, onMusic, onVolume, setMusicOn, setVolume, wantMusic } from '../sound.js';
 import { PokerControls, PokerPlayerTag, PokerResult } from './PokerPanel.jsx';
 
 /** Lautsprecher-Knopf mit Regler. */
 function VolumeControl() {
   const [volume, setV] = useState(getVolume);
   const [open, setOpen] = useState(false);
+  const [music, setMusic] = useState(getMusicOn);
   const before = useRef(0.6);
   useEffect(() => onVolume(setV), []);
+  useEffect(() => onMusic(setMusic), []);
   const icon = volume === 0 ? '🔇' : volume < 0.4 ? '🔉' : '🔊';
   return (
     <div className="volume">
@@ -43,6 +45,10 @@ function VolumeControl() {
           <button className="small" onClick={() => setVolume(volume > 0 ? 0 : 0.6)}>
             {volume > 0 ? 'Stumm' : 'Ton an'}
           </button>
+          <label className="check" title="Musik beim Pokern">
+            <input type="checkbox" checked={music} onChange={(e) => setMusicOn(e.target.checked)} />
+            Musik
+          </label>
         </div>
       )}
     </div>
@@ -118,6 +124,11 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
   const wheelMode = room.settings.mode === 'wheel';
   const pokerMode = room.settings.mode === 'poker' && !!room.poker;
   const cardsMode = !wheelMode && !pokerMode;
+  // Agenten-Jazz läuft, solange gepokert wird
+  useEffect(() => {
+    wantMusic(pokerMode);
+    return () => wantMusic(false);
+  }, [pokerMode]);
   const { spinning, winner } = useSpinState(wheelMode ? room.wheel.spin : null);
   const spin = async () => {
     setError('');
