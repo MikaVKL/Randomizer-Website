@@ -137,6 +137,7 @@ export default function Scene({
   onSecret,
   fallStart = null,
   pokerHole = null,
+  onPokerToggle,
 }) {
   const wheelMode = room?.settings.mode === 'wheel';
   const pokerMode = room?.settings.mode === 'poker';
@@ -206,7 +207,15 @@ export default function Scene({
         <Wheel active={!!wheelMode} entries={room?.wheel.entries ?? []} spin={wheelMode ? room.wheel.spin : null} />
 
         {pokerMode && (
-          <PokerTable poker={poker} hole={pokerHole} playerId={playerId} angleOf={angleOf} dealStart={pokerDealStart} />
+          <PokerTable
+            poker={poker}
+            hole={pokerHole}
+            playerId={playerId}
+            angleOf={angleOf}
+            dealStart={pokerDealStart}
+            held={held}
+            onToggleHold={onPokerToggle}
+          />
         )}
         {players.map((p) => (
           <Seat

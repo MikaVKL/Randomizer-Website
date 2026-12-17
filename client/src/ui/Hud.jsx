@@ -4,7 +4,7 @@ import DeckEditor from './DeckEditor.jsx';
 import { numberedPlayers } from './Console.jsx';
 import { spinElapsed } from '../wheelClock.js';
 import { getMusicOn, getVolume, onMusic, onVolume, setMusicOn, setVolume, wantMusic } from '../sound.js';
-import { PokerControls, PokerPlayerTag, PokerResult } from './PokerPanel.jsx';
+import { PokerControls, PokerFeed, PokerPlayerTag, PokerResult } from './PokerPanel.jsx';
 
 /** Lautsprecher-Knopf mit Regler. */
 function VolumeControl() {
@@ -115,7 +115,7 @@ async function copyText(text) {
   }
 }
 
-export default function Hud({ room, playerId, hasCard, cardReady, held, flippedOnce, onTogglePeek, onFlip, onLeave, pokerHole }) {
+export default function Hud({ room, playerId, hasCard, cardReady, held, flippedOnce, onTogglePeek, onFlip, onLeave, pokerHole, pokerHeld, onTogglePokerHold }) {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -237,6 +237,8 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
         </div>
       </div>
 
+      <div className="side-stack">
+      {pokerMode && <PokerFeed />}
       <div className="panel players">
         <div className="muted">Am Tisch ({connectedCount})</div>
         <ul>
@@ -251,6 +253,7 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
             </li>
           ))}
         </ul>
+      </div>
       </div>
 
       <div className="hud-bottom">
@@ -269,7 +272,15 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
           )}
           {status && <div className="status">{status}</div>}
           {pokerMode && room.phase !== 'pack' && (
-            <PokerControls room={room} playerId={playerId} hole={pokerHole} isHost={isHost} setError={setError} />
+            <PokerControls
+              room={room}
+              playerId={playerId}
+              hole={pokerHole}
+              isHost={isHost}
+              setError={setError}
+              held={pokerHeld}
+              onToggleHold={onTogglePokerHold}
+            />
           )}
           {myShots > 0 && (
             <div className="shot-offer">

@@ -170,6 +170,12 @@ Unter **Einstellungen → ♠ Poker** wird der Tisch zum Pokertisch (No Limit Ho
 - Nach jeder Hand zeigt ein Banner den Gewinner und die Gewinnerhand; ab Full House gibt es die „Krasse Hand!“-Show. Nebenpots bei All-in werden richtig aufgeteilt.
 - Die nächste Hand startet automatisch nach ein paar Sekunden (der Host kann pausieren). Mit „Booster-Pack vor jeder Hand“ reißt der Host vorher ein Pack auf.
 - Pleite? „Neue Chips holen“. Der Host kann alle Chips zurücksetzen.
+- **Karten ansehen:** Leertaste, Klick auf deine Karten oder „Karten ansehen“ – du nimmst sie in die Hand und hältst sie vor dich.
+- Die Karten in der Mitte stehen leicht aufgestellt und zeigen zu dir. Mit der Maus drüberfahren zeigt sie groß.
+- Einsatz frei eintippen (Enter setzt) oder per Regler/Min/½ Pot/Pot/Alles.
+- Geräusche: Klopfen beim Checken, Registrierkasse beim Erhöhen, Chips beim Mitgehen und eine völlig übertriebene All-in-Show. Beim All-in schiebt die Figur ihre Chips mit beiden Händen in die Mitte – manchmal bleibt ein Chip liegen und wird hinterhergeschnippt.
+- Oben rechts läuft ein Ticker mit den letzten Aktionen (verschwindet nach ein paar Sekunden).
+- Der Dealer macht zwischendurch Kartentricks.
 - Kartendesign „Nachtblau“: eigene Gestaltung, Bilder in `client/public/poker/`.
 
 ## Spielautomaten

@@ -183,6 +183,68 @@ export const sfx = {
     [784, 988, 1175, 1568].forEach((f, i) => tone({ at: i * 0.07, dur: 0.5, peak: 0.07, type: 'triangle', freq: f }));
     for (let i = 0; i < 10; i++) tone({ at: 0.25 + i * 0.05, dur: 0.12, peak: 0.03, freq: 3000 + Math.random() * 2500 });
   },
+  /** Checken: zweimal mit den Knöcheln auf den Tisch klopfen */
+  knock() {
+    if (!ready()) return;
+    for (const at of [0, 0.14]) {
+      tone({ at, dur: 0.09, peak: 0.45, attack: 0.002, freq: 180, freqEnd: 90 });
+      noise({ at, dur: 0.05, peak: 0.25, type: 'bandpass', freq: 900, q: 1.5 });
+    }
+  },
+  /** Erhöhen: Registrierkasse (Tasten, Schublade, Klingel) */
+  register() {
+    if (!ready()) return;
+    for (let i = 0; i < 3; i++) noise({ at: i * 0.06, dur: 0.03, peak: 0.25, type: 'bandpass', freq: 2500, q: 3 });
+    noise({ at: 0.2, dur: 0.18, peak: 0.35, type: 'lowpass', freq: 1200, freqEnd: 300 }); // Schublade rollt
+    tone({ at: 0.36, dur: 0.06, peak: 0.25, type: 'square', freq: 160, freqEnd: 90 }); // schlägt an
+    [2637, 3520].forEach((f, i) =>
+      [1, 2.4, 4.1].forEach((m, k) => tone({ at: 0.38 + i * 0.05, dur: 0.9 / (1 + k), peak: 0.14 / (1 + k), freq: f * m * 0.5 })),
+    );
+    for (let i = 0; i < 6; i++) tone({ at: 0.42 + i * 0.04, dur: 0.08, peak: 0.05, freq: 3500 + Math.random() * 2500 });
+  },
+  /** Mitgehen: Chips klackern */
+  chips() {
+    if (!ready()) return;
+    for (let i = 0; i < 5; i++) {
+      tone({ at: i * 0.045 + Math.random() * 0.015, dur: 0.06, peak: 0.08, freq: 2600 + Math.random() * 1800 });
+      noise({ at: i * 0.045, dur: 0.02, peak: 0.08, type: 'bandpass', freq: 4000, q: 2 });
+    }
+  },
+  /** Passen: Karten über den Filz schieben */
+  fold() {
+    if (!ready()) return;
+    noise({ dur: 0.25, peak: 0.12, type: 'bandpass', freq: 1800, freqEnd: 700, attack: 0.03 });
+  },
+  /** ALL-IN: völlig übertrieben – Trommelwirbel, Sirene, Tröten, Bass-Drop */
+  allIn() {
+    if (!ready()) return;
+    // Trommelwirbel
+    for (let i = 0; i < 14; i++) noise({ at: i * 0.035, dur: 0.05, peak: 0.12 + i * 0.015, type: 'bandpass', freq: 1500, q: 0.8 });
+    // Sirene nach oben
+    tone({ dur: 0.5, peak: 0.12, type: 'sawtooth', freq: 300, freqEnd: 1400 });
+    // Tröten-Fanfare (drei Stöße, Akkord)
+    const horn = (at, len) =>
+      [415, 523, 622, 830].forEach((f) => {
+        tone({ at, dur: len, peak: 0.07, attack: 0.01, type: 'sawtooth', freq: f });
+        tone({ at, dur: len, peak: 0.05, attack: 0.01, type: 'square', freq: f * 1.005 });
+      });
+    horn(0.5, 0.12);
+    horn(0.66, 0.12);
+    horn(0.82, 0.55);
+    // Bass-Drop und Knall
+    tone({ at: 0.5, dur: 1.4, peak: 0.6, attack: 0.003, freq: 110, freqEnd: 30 });
+    noise({ at: 0.5, dur: 0.12, peak: 0.6, type: 'highpass', freq: 2000 });
+    noise({ at: 0.52, dur: 1.2, peak: 0.4, type: 'lowpass', freq: 800, freqEnd: 80 });
+    // Glitzer
+    for (let i = 0; i < 16; i++) tone({ at: 0.6 + i * 0.05, dur: 0.12, peak: 0.04, freq: 2500 + Math.random() * 3000 });
+  },
+  /** Chip wird mit dem Finger geschnippt */
+  flick() {
+    if (!ready()) return;
+    noise({ dur: 0.02, peak: 0.4, type: 'highpass', freq: 3000 });
+    tone({ at: 0.35, dur: 0.07, peak: 0.12, freq: 3300 });
+    tone({ at: 0.42, dur: 0.06, peak: 0.08, freq: 2900 });
+  },
   /** Rauchwolke */
   poof() {
     if (!ready()) return;

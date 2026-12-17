@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { socket, emitWithAck } from '../socket.js';
 import { ACTION_LABEL, STREET_LABEL, cardUrl, fmt, handLabel, handRank } from '../poker.js';
 import { sfx } from '../sound.js';
+import { FEED_MS, onFeed } from '../pokerEvents.js';
 
 const TURN_MS = 30_000;
 
@@ -25,7 +26,7 @@ function useNow(active, every = 250) {
 const nameOf = (room, id) => room.players.find((p) => p.id === id)?.name ?? '?';
 
 /** Steuerung unten: eigene Karten, Aktionen, nächste Hand. */
-export function PokerControls({ room, playerId, hole, isHost, setError }) {
+export function PokerControls({ room, playerId, hole, isHost, setError, held, onToggleHold }) {
   const pk = room.poker;
   const hand = pk.hand;
   const live = pk.live;
@@ -51,7 +52,6 @@ export function PokerControls({ room, playerId, hole, isHost, setError }) {
     setError('');
     const res = await emitWithAck('poker:act', action);
     if (res?.error) setError(res.error);
-    else if (action.type === 'raise' || action.type === 'allin' || action.type === 'call') sfx.clink();
   };
   const start = async () => {
     setError('');
@@ -123,6 +123,11 @@ export function PokerControls({ room, playerId, hole, isHost, setError }) {
           ))}
           <div className="my-hand-info">
             <strong>{mySeat.folded ? 'Gepasst' : label}</strong>
+            {!mySeat.folded && live && (
+              <button className="small" onClick={onToggleHold} title="Leertaste">
+                {held ? 'Karten ablegen' : 'Karten ansehen'}
+              </button>
+            )}
             <span className="muted">
               Chips {fmt(mySeat.chips)}
               {mySeat.bet > 0 && <> · gesetzt {fmt(mySeat.bet)}</>}
@@ -162,9 +167,20 @@ export function PokerControls({ room, playerId, hole, isHost, setError }) {
 
 function ActionBar({ legal, pot, currentBet, send }) {
   const { canCheck, toCall, canRaise, minRaiseTo, maxRaiseTo } = legal;
-  const [raiseTo, setRaiseTo] = useState(minRaiseTo);
-  useEffect(() => setRaiseTo(minRaiseTo), [minRaiseTo]);
-  const clamp = (v) => Math.min(maxRaiseTo, Math.max(minRaiseTo, Math.round(v)));
+  const [raiseTo, setRaiseValue] = useState(minRaiseTo);
+  const [typed, setTyped] = useState(String(minRaiseTo)); // frei eingetippter Betrag
+  const clamp = (v) => Math.min(maxRaiseTo, Math.max(minRaiseTo, Math.round(Number(v) || 0)));
+  const setRaiseTo = (v) => {
+    setRaiseValue(v);
+    setTyped(String(v));
+  };
+  useEffect(() => setRaiseTo(minRaiseTo), [minRaiseTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onType = (text) => {
+    const clean = text.replace(/[^\d]/g, '').slice(0, 9);
+    setTyped(clean);
+    if (clean) setRaiseValue(clamp(clean));
+  };
+  const typedOff = typed !== '' && Number(typed) !== raiseTo; // außerhalb von Min/Max
   const potRaise = currentBet + pot + toCall;
   const halfPot = currentBet + (pot + toCall) / 2;
   const isAllIn = raiseTo >= maxRaiseTo;
@@ -194,8 +210,29 @@ function ActionBar({ legal, pot, currentBet, send }) {
           </button>
         )}
       </div>
+      {canRaise && typedOff && (
+        <div className="muted hint">
+          Erlaubt: {fmt(minRaiseTo)} bis {fmt(maxRaiseTo)} – es wird {fmt(raiseTo)}.
+        </div>
+      )}
       {canRaise && (
         <div className="raise-row">
+          <input
+            className="bet-input"
+            type="text"
+            inputMode="numeric"
+            value={typed}
+            aria-label="Betrag eintippen"
+            title={`Zwischen ${fmt(minRaiseTo)} und ${fmt(maxRaiseTo)}`}
+            onChange={(e) => onType(e.target.value)}
+            onBlur={() => setRaiseTo(raiseTo)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                send(raiseTo >= maxRaiseTo ? { type: 'allin' } : { type: 'raise', to: raiseTo });
+              }
+            }}
+          />
           <input
             type="range"
             min={minRaiseTo}
@@ -312,6 +349,30 @@ export function PokerResult({ room, playerId }) {
       {info.others.length > 0 && (
         <div className="muted others">{info.others.map((o) => `${o.name}: ${o.hand}`).join(' · ')}</div>
       )}
+    </div>
+  );
+}
+
+/** Ticker oben rechts: was gerade am Tisch passiert (verschwindet nach ein paar Sekunden). */
+export function PokerFeed() {
+  const [items, setItems] = useState([]);
+  const [, tick] = useState(0);
+  useEffect(() => onFeed(setItems), []);
+  useEffect(() => {
+    if (items.length === 0) return undefined;
+    const t = setInterval(() => tick((n) => n + 1), 500);
+    return () => clearInterval(t);
+  }, [items.length]);
+  const now = performance.now();
+  const shown = items.filter((e) => now - e.at < FEED_MS);
+  if (shown.length === 0) return null;
+  return (
+    <div className="poker-feed">
+      {shown.map((e) => (
+        <div key={e.key} className={`feed-item ${e.kind} ${now - e.at > FEED_MS - 800 ? 'leaving' : ''}`}>
+          {e.text}
+        </div>
+      ))}
     </div>
   );
 }

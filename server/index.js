@@ -461,7 +461,7 @@ function schedulePokerTurn(room) {
   pk.turnTimer = setTimeout(() => {
     if (pk.hand !== hand || hand.actions !== actions || hand.result) return;
     const legal = legalActions(hand, seat.id);
-    applyPokerAction(room, seat.id, { type: legal?.canCheck ? 'check' : 'fold' });
+    applyPokerAction(room, seat.id, { type: legal?.canCheck ? 'check' : 'fold', auto: true });
     broadcast(room);
   }, ms);
 }
@@ -469,8 +469,28 @@ function schedulePokerTurn(room) {
 function applyPokerAction(room, playerId, action) {
   const hand = room.poker.hand;
   if (!hand) return { error: 'Gerade läuft keine Hand.' };
+  const seat = hand.players.find((p) => p.id === playerId);
+  const betBefore = seat?.bet ?? 0;
+  const currentBefore = hand.currentBet;
+  const boardBefore = hand.board.length;
   const res = pokerAct(hand, playerId, action);
   if (res.error) return res;
+  // Für Ticker, Geräusche und Animationen bei allen
+  const player = room.players.find((p) => p.id === playerId);
+  io.to(room.code).emit('poker:event', {
+    handNo: room.poker.handNo,
+    id: playerId,
+    name: player?.name ?? '?',
+    type: seat.lastAction,
+    amount: seat.bet - betBefore, // was gerade in die Mitte ging
+    to: seat.bet,
+    raisedBy: Math.max(0, seat.bet - currentBefore),
+    flick: seat.lastAction === 'allin' && randomInt(6) === 0, // ein Chip bleibt liegen und wird geschnippt
+    auto: action.auto === true,
+  });
+  if (hand.board.length > boardBefore) {
+    io.to(room.code).emit('poker:event', { handNo: room.poker.handNo, type: 'board', cards: hand.board.slice(boardBefore) });
+  }
   if (hand.result) finishPokerHand(room);
   else schedulePokerTurn(room);
   return res;
@@ -493,6 +513,17 @@ function finishPokerHand(room) {
     players: hand.players.map((seat) => ({ id: seat.id, chips: seat.chips, folded: seat.folded, total: seat.total })),
   };
   pk.lastHand = hand;
+  for (const pot of hand.result.pots) {
+    if (pot.amount <= 0) continue;
+    io.to(room.code).emit('poker:event', {
+      handNo: pk.handNo,
+      type: 'win',
+      ids: pot.winners,
+      names: pot.winners.map((id) => room.players.find((p) => p.id === id)?.name ?? '?'),
+      amount: pot.amount,
+      hand: hand.result.showdown ? hand.result.hands[pot.winners[0]]?.name : null,
+    });
+  }
   pk.hand = null;
   console.log(`[${room.code}] Poker-Hand ${pk.handNo} beendet${hand.result.showdown ? ' (Showdown)' : ''}`);
   scheduleNextPokerHand(room);

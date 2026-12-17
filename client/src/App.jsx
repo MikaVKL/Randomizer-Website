@@ -4,6 +4,7 @@ import { getPlayerId, setPlayerId, getSavedRoom, setSavedRoom, getSavedName, set
 import { DEAL_INTERVAL, DEAL_LEAD_IN, cardLandTime } from './layout.js';
 import { sfx } from './sound.js';
 import { syncLooks } from './looks.js';
+import './pokerEvents.js';
 import Scene from './scene/Scene.jsx';
 import Landing from './ui/Landing.jsx';
 import Hud from './ui/Hud.jsx';
@@ -133,6 +134,22 @@ export default function App() {
     return () => timers.forEach((t) => t && clearTimeout(t));
   }, [dealStart, dealCount]);
 
+  // Poker: eigene Handkarten in die Hand nehmen
+  const pokerHand = room?.settings.mode === 'poker' ? room.poker?.hand : null;
+  const mySeat = pokerHand?.seats.find((s) => s.id === playerId);
+  const canHoldPoker =
+    !!mySeat && !mySeat.folded && room.poker.live && pokerHole?.handNo === room.poker.handNo;
+  const [pokerHeld, setPokerHeld] = useState(false);
+  useEffect(() => {
+    if (!canHoldPoker) setPokerHeld(false);
+  }, [canHoldPoker]);
+  const togglePokerHold = useCallback(() => {
+    if (canHoldPoker) setPokerHeld((h) => !h);
+  }, [canHoldPoker]);
+  useEffect(() => {
+    if (pokerHeld) sfx.pickup();
+  }, [pokerHeld]);
+
   const canPeek = cardReady && !!myCard;
   const togglePeek = useCallback(() => {
     if (canPeek) setPeeking((p) => !p);
@@ -180,14 +197,15 @@ export default function App() {
       if (typing || t instanceof HTMLButtonElement) return;
       if (e.code === 'Space') {
         e.preventDefault();
-        togglePeek();
+        if (canHoldPoker) togglePokerHold();
+        else togglePeek();
       } else if (e.code === 'KeyF') {
         requestFlip();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [togglePeek, requestFlip, isHost]);
+  }, [togglePeek, requestFlip, isHost, canHoldPoker, togglePokerHold]);
   useEffect(() => {
     if (!isHost) setConsoleOpen(false);
   }, [isHost]);
@@ -241,7 +259,8 @@ export default function App() {
         room={room}
         playerId={playerId}
         card={myCard}
-        held={holding}
+        held={holding || (pokerHeld && canHoldPoker)}
+        onPokerToggle={togglePokerHold}
         flipRequest={flipRequest}
         onFlipped={onFlipped}
         dealStart={dealStart}
@@ -281,6 +300,8 @@ export default function App() {
           onFlip={requestFlip}
           onLeave={leave}
           pokerHole={pokerHole}
+          pokerHeld={pokerHeld && canHoldPoker}
+          onTogglePokerHold={togglePokerHold}
         />
       ) : (
         <Landing onCreate={create} onJoin={join} connected={connected} />

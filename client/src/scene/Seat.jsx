@@ -4,6 +4,7 @@ import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { CARD_W, LOOK_BASE_PITCH, SEAT_RADIUS, TABLE_TOP, hueFromString, polar } from '../layout.js';
 import { looks } from '../looks.js';
+import { allIns } from '../pokerEvents.js';
 import { SkinBody, SkinHead, makeSkinMats } from './skins.jsx';
 import HellPit from './HellPit.jsx';
 import { BAR_TIMING, KICK_SECONDS, drunkStrength, fx, fxTime, gripAmount, holeOpen, shake, sinkDepth, untilFromMs } from '../fx.js';
@@ -573,6 +574,15 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     const monoGrab = p.monoOn ? ss(monoIn, 0, 0.3) * (1 - ss(monoIn, 0.3, 0.65)) : 0;
     const monoReach = p.monoOn ? ss(monoIn, 0.3, 0.65) * (1 - ss(monoIn, 0.75, 1.15)) : 0;
 
+    // All-in: nach vorne lehnen und mit beiden Händen die Chips in die Mitte schieben
+    const ai = allIns.get(player.id);
+    const aiT = ai ? (now - ai.at) / 1000 : Infinity;
+    const aiEnd = ai?.flick ? 2.1 : 1.6;
+    const lean = aiT < aiEnd ? ss(aiT, 0, 0.35) * (1 - ss(aiT, aiEnd - 0.5, aiEnd)) : 0;
+    body.current.rotation.x = lean * 0.25;
+    head.current.position.z = lean * 0.36;
+    head.current.position.y = HEAD_Y - lean * 0.05;
+
     head.current.updateMatrix();
     body.current.updateMatrix();
     const holdTarget = isMe ? LAP_HAND : HOLD_HAND;
@@ -589,6 +599,21 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       tmp.hand.y += tap * (1 - p.hold);
       // Ziele oben sind in Sitz-Koordinaten; die Figur ist skaliert
       tmp.hand.divideScalar(sc);
+      if (aiT < aiEnd) {
+        const grab = ss(aiT, 0, 0.3) * (1 - ss(aiT, 1.05, 1.5));
+        const push = ss(aiT, 0.35, 1.0);
+        tmp.a.set(0.33 + side * 0.09, TABLE_TOP + 0.05, 1.02);
+        tmp.b.set(0.05 + side * 0.09, TABLE_TOP + 0.05, 1.62);
+        tmp.a.lerp(tmp.b, push).divideScalar(sc);
+        tmp.hand.lerp(tmp.a, grab);
+        if (ai.flick && side === 1) {
+          // liegen gebliebener Chip: hinlangen und schnippen
+          const reach = ss(aiT, 1.25, 1.45) * (1 - ss(aiT, 1.7, 2.0));
+          const snap = ss(aiT, 1.5, 1.56);
+          tmp.a.set(0.36, TABLE_TOP + 0.04 + snap * 0.03, 0.98 + snap * 0.1).divideScalar(sc);
+          tmp.hand.lerp(tmp.a, reach);
+        }
+      }
       if (side === -1 && drinking) {
         // Glas greifen, zum Mund führen, kippen, zurück
         tmp.a.copy(SHOT_POS(0)).divideScalar(sc);

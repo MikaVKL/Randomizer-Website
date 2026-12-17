@@ -13,6 +13,7 @@ import {
   dealYaw,
 } from '../layout.js';
 import { getCardBackTexture, hueRotateColor } from '../textures.js';
+import { getPokerTexture } from '../poker.js';
 import { spinElapsed } from '../wheelClock.js';
 
 // Spielzeugfigur im klassischen Klemmbaustein-Look (gelb / rot / blau), ohne Logo oder Markennamen.
@@ -137,6 +138,36 @@ function Watch() {
 
 // Wenn nichts passiert: nach IDLE_FIRST Sekunden auf die Uhr schauen, dann alle IDLE_REPEAT Sekunden wieder
 const IDLE_FIRST = 18;
+// Kartentricks, wenn gerade nichts los ist: nach TRICK_FIRST Sekunden, dann alle TRICK_REPEAT
+const TRICK_FIRST = 4;
+const TRICK_REPEAT = 9;
+const TRICK_SECONDS = 2.6;
+const TRICK_CARDS = 7;
+const TRICK_FACES = ['As', 'Kh', 'Qd', 'Jc', 'Ah'];
+const tv = new THREE.Vector3();
+const tv2 = new THREE.Vector3();
+
+/** Fliegende Karten für die Tricks (Weltkoordinaten, jedes Bild neu gesetzt). */
+function TrickCards({ cardsRef }) {
+  const mats = useMemo(() => {
+    const back = new THREE.MeshStandardMaterial({ map: getPokerTexture(null), transparent: true, alphaTest: 0.05, side: THREE.FrontSide });
+    return TRICK_FACES.map((code) => [
+      new THREE.MeshStandardMaterial({ map: getPokerTexture(code), transparent: true, alphaTest: 0.05 }),
+      back,
+    ]);
+  }, []);
+  const geo = useMemo(() => new THREE.PlaneGeometry(0.16, 0.224), []);
+  return (
+    <group>
+      {Array.from({ length: TRICK_CARDS }, (_, i) => (
+        <group key={i} ref={(el) => (cardsRef.current[i] = el)} visible={false}>
+          <mesh geometry={geo} material={mats[i % mats.length][0]} />
+          <mesh geometry={geo} material={mats[i % mats.length][1]} rotation-y={Math.PI} />
+        </group>
+      ))}
+    </group>
+  );
+}
 const IDLE_REPEAT = 22;
 const WATCH_SECONDS = 2.6;
 
@@ -151,6 +182,8 @@ export default function Dealer({ targets, dealStart, hue = 0, spin = null, activ
   const leftYaw = useRef();
   const leftPitch = useRef();
   const deck = useRef();
+  const leftHand = useRef();
+  const trickCards = useRef([]);
   const yaws = useMemo(() => targets.map(dealYaw), [targets]);
 
   const torso = useMemo(() => {
@@ -242,8 +275,64 @@ export default function Dealer({ targets, dealStart, hue = 0, spin = null, activ
         watch = THREE.MathUtils.smoothstep(phase, 0, 0.5) * (1 - THREE.MathUtils.smoothstep(phase, WATCH_SECONDS - 0.5, WATCH_SECONDS));
       }
     }
-    leftYaw.current.rotation.y = lerp(-0.25, 0.6, watch);
-    leftPitch.current.rotation.x = lerp(-0.35 + Math.sin(time * 0.9) * 0.05, -1.8, watch);
+    // Kartentricks zwischendurch (nicht beim Austeilen, Rad-Schauen oder Uhr-Gucken)
+    let trick = 0;
+    let trickT = 0;
+    let trickType = 0;
+    if (!pose.dealing && !watching && watch === 0 && idleFor > TRICK_FIRST) {
+      const cycle = (idleFor - TRICK_FIRST) / TRICK_REPEAT;
+      trickT = (cycle % 1) * TRICK_REPEAT;
+      trickType = Math.floor(cycle) % 3;
+      if (trickT < TRICK_SECONDS) {
+        trick = THREE.MathUtils.smoothstep(trickT, 0, 0.35) * (1 - THREE.MathUtils.smoothstep(trickT, TRICK_SECONDS - 0.4, TRICK_SECONDS));
+      }
+    }
+    if (trick > 0) {
+      rightYaw.current.rotation.y = lerp(pose.yaw, -0.3, trick);
+      rightPitch.current.rotation.x = lerp(pose.pitch + idle, -1.45, trick);
+      deck.current.rotation.x = -rightPitch.current.rotation.x;
+    }
+    leftYaw.current.rotation.y = lerp(lerp(-0.25, 0.6, watch), 0.32, trick);
+    leftPitch.current.rotation.x = lerp(lerp(-0.35 + Math.sin(time * 0.9) * 0.05, -1.8, watch), -1.4, trick);
+
+    // Karten bewegen
+    const cards = trickCards.current;
+    const tricking = trick > 0 && trickT > 0.35 && trickT < TRICK_SECONDS - 0.35;
+    if (tricking) {
+      deck.current.getWorldPosition(tv);
+      leftHand.current.getWorldPosition(tv2);
+    }
+    cards.forEach((card, i) => {
+      if (!card) return;
+      card.visible = false;
+      if (!tricking) return;
+      const f = (trickT - 0.35) / (TRICK_SECONDS - 0.7); // 0..1
+      if (trickType === 0) {
+        // Karte springt aus dem Deck, wirbelt hoch und zeigt ein Ass
+        if (i !== 0) return;
+        const up = Math.sin(Math.min(1, f * 1.15) * Math.PI);
+        card.visible = true;
+        card.position.copy(tv).add(tv2.set(0, 0.06 + up * 0.32, 0.02));
+        card.lookAt(card.position.x, card.position.y, card.position.z + 1);
+        card.rotateX(f * Math.PI * 4);
+      } else if (trickType === 1) {
+        // Karten-Wasserfall von der rechten in die linke Hand
+        const k = (f - i * 0.08) / 0.4;
+        if (k <= 0 || k >= 1) return;
+        card.visible = true;
+        card.position.lerpVectors(tv, tv2, k);
+        card.position.y += Math.sin(k * Math.PI) * 0.16 + 0.03;
+        card.rotation.set(-Math.PI / 2 + Math.sin(k * Math.PI) * 0.9, 0, k * 0.6);
+      } else {
+        // Fächer: Karten schwingen auf und wieder zu, die mittlere zeigt ihr Gesicht
+        if (i > 4) return;
+        const open = Math.sin(Math.min(1, f) * Math.PI);
+        card.visible = true;
+        card.position.copy(tv).add(tv2.set(0, 0.1, 0.03 + i * 0.002));
+        card.rotation.set(0, 0, (i - 2) * 0.35 * open);
+        card.translateY(0.08);
+      }
+    });
 
     const headTarget = pose.dealing ? pose.yaw * 0.8 : watching ? Math.sin(time * 0.8) * 0.08 : Math.sin(time * 0.35) * 0.35;
     head.current.rotation.y = THREE.MathUtils.damp(head.current.rotation.y, lerp(headTarget, -0.25, watch), 6, delta);
@@ -321,7 +410,9 @@ export default function Dealer({ targets, dealStart, hue = 0, spin = null, activ
       </Arm>
       <Arm yawRef={leftYaw} pitchRef={leftPitch} side={-1}>
         <Watch />
+        <group ref={leftHand} position={[0, -0.02, 0.03]} />
       </Arm>
+      <TrickCards cardsRef={trickCards} />
     </group>
   );
 }
