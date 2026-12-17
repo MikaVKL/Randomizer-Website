@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CARD_W, LOOK_BASE_PITCH, SEAT_RADIUS, TABLE_TOP, hueFromString, polar } from '../layout.js';
 import { looks } from '../looks.js';
 import { allIns } from '../pokerEvents.js';
-import { SkinBody, SkinHead, makeSkinMats } from './skins.jsx';
+import { AgentBody, AgentHair, AgentLegs, SKINS, SkinBody, SkinHead, makeSkinMats } from './skins.jsx';
 import HellPit from './HellPit.jsx';
 import { BAR_TIMING, KICK_SECONDS, drunkStrength, fx, fxTime, gripAmount, holeOpen, shake, sinkDepth, untilFromMs } from '../fx.js';
 import { Smoke } from './Wheel.jsx';
@@ -254,12 +254,18 @@ export function Arm({ armRef, mats, side }) {
           <cylinderGeometry args={[0.045, 0.045, 0.03, 10]} />
         </mesh>
         {/* Handfläche und Finger */}
-        <mesh position={[0, 0.055, 0]} scale={[1, 1.25, 0.62]} material={mats.skin}>
+        <mesh position={[0, 0.055, 0]} scale={[1, 1.25, 0.62]} material={mats.palm ?? mats.skin}>
           <sphereGeometry args={[0.042, 12, 10]} />
         </mesh>
         <mesh position={[0, 0.105, 0.004]} scale={[1, 1, 0.55]} material={mats.skin}>
           <capsuleGeometry args={[0.036, 0.03, 4, 10]} />
         </mesh>
+        {/* Lederband am linken Unterarm (nur wenn das Outfit eins hat) */}
+        {mats.strap && side === 1 && (
+          <mesh position={[0, -0.045, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.strap}>
+            <torusGeometry args={[0.044, 0.009, 6, 16]} />
+          </mesh>
+        )}
         {/* Daumen */}
         <mesh position={[side * 0.036, 0.05, 0.016]} rotation={[0.3, 0, side * -0.7]} material={mats.skin}>
           <capsuleGeometry args={[0.014, 0.035, 4, 8]} />
@@ -348,7 +354,10 @@ const FACE_THETA = Math.PI * 0.7;
 
 export default function Seat({ player, angle, isHost, isMe, selfHolding = false, roomCode }) {
   const skinId = player.skin || null; // geheime Figur oder null
-  const faceTexture = useFaceTexture(roomCode, player.id, skinId ? null : player.face);
+  // Outfit-Skins behalten Kopf, Gesicht und Körperform der normalen Figur
+  const outfit = !!SKINS.find((s) => s.id === skinId)?.outfit;
+  const fullSkin = skinId && !outfit;
+  const faceTexture = useFaceTexture(roomCode, player.id, fullSkin ? null : player.face);
   const photo = !!faceTexture;
   // Namensschilder liegen über dem 3D-Bild; beim Ansehen der eigenen Karte ausblenden.
   const [x, , z] = polar(angle, SEAT_RADIUS);
@@ -474,14 +483,16 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     };
     base.sleeveLower = base.jacket;
     base.shin = base.trousers;
-    return { ...base, ...makeSkinMats(skinId) };
+    const extra = makeSkinMats(skinId);
+    if (extra.sleeveLower === null) extra.sleeveLower = base.skin; // hochgekrempelte Ärmel
+    return { ...base, ...extra };
   }, [look, skinId]);
 
   // Abwesende Spieler halb durchsichtig (wer gerade gekickt wird, bleibt sichtbar)
   const present = player.connected || !!player.kicked;
   useEffect(() => {
     for (const [key, material] of Object.entries(mats)) {
-      if (key === 'glass' || key.startsWith('chair')) continue;
+      if (key === 'glass' || key.startsWith('chair') || !material) continue;
       material.transparent = !present;
       material.opacity = present ? 1 : 0.35;
       material.needsUpdate = true;
@@ -782,9 +793,12 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
           </group>
         ))}
 
+        {outfit && <AgentLegs mats={mats} />}
         <group ref={body}>
-          {skinId ? (
+          {fullSkin ? (
             <SkinBody id={skinId} mats={mats} />
+          ) : outfit ? (
+            <AgentBody mats={mats} shoulder={SHOULDER} />
           ) : (
             <>
           {/* Oberkörper im Sakko */}
@@ -838,7 +852,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
           <mesh ref={bump} position={[0.035, 0.15, 0.03]} visible={false} material={mats.bump}>
             <sphereGeometry args={[0.04, 12, 10]} />
           </mesh>
-          {skinId ? (
+          {fullSkin ? (
             <SkinHead id={skinId} mats={mats} />
           ) : (
             <>
@@ -908,7 +922,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
             </mesh>
           ))}
           {/* Bei Foto keine aufgesetzte Frisur (die Haare sind meist im Bild), Hüte bleiben */}
-          {!(photo && look.hat === 2) && <Hat type={look.hat} mats={mats} />}
+          {outfit ? <AgentHair mats={mats} /> : !(photo && look.hat === 2) && <Hat type={look.hat} mats={mats} />}
             </>
           )}
 

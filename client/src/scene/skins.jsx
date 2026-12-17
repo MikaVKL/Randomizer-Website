@@ -22,6 +22,13 @@ export const SKINS = [
     description: 'Hemd und Sonnenbrille nur aufgemalt, leicht verwaschene Texturen.',
   },
   {
+    id: 'agent',
+    name: 'Field Agent',
+    style: 'Standardfigur, neues Outfit',
+    description: 'Gleiches Gesicht, neue Frisur: Henley, grüne Weste, Cargohose, Funkgerät.',
+    outfit: true, // behält Kopf, Gesicht und Körperform der normalen Figur
+  },
+  {
     id: 'blechmann',
     name: 'Der Blechmann',
     style: 'Blechspielzeug',
@@ -290,7 +297,217 @@ export function makeSkinMats(id) {
       red: new THREE.MeshStandardMaterial({ color: '#e0392b', emissive: '#ff2a1a', emissiveIntensity: 0.8 }),
     };
   }
+  if (id === 'agent') {
+    // Gleicher Materialstil wie die normale Figur (weich schattiert, keine Texturen)
+    const m = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
+    const henley = m('#3b3d42', { roughness: 0.85 });
+    const glove = m('#141416', { roughness: 0.6 });
+    const olive = m('#5c6136', { roughness: 0.9 });
+    return {
+      jacket: henley, // Oberkörper und Oberarme
+      sleeveLower: null, // Ärmel hochgekrempelt: Unterarm = Haut (wird in Seat gesetzt)
+      shirt: glove, // Bündchen am Handgelenk = Handschuh
+      palm: glove, // fingerlose Handschuhe: Handfläche schwarz, Finger frei
+      strap: m('#6b4128', { roughness: 0.55 }),
+      trousers: olive,
+      shin: olive,
+      shoe: m('#3e2717', { roughness: 0.6 }),
+      sole: m('#b9bbbd', { roughness: 0.8 }),
+      henley,
+      henleyLight: m('#4a4d53', { roughness: 0.85 }),
+      button: m('#2a2b2e', { roughness: 0.4 }),
+      vest: m('#2f5236', { roughness: 0.8, side: THREE.DoubleSide }),
+      vestDark: m('#264430', { roughness: 0.8 }),
+      piping: m('#e2731e', { roughness: 0.6 }),
+      leather: m('#4a2d1a', { roughness: 0.55 }),
+      metal: m('#9a9a96', { metalness: 0.7, roughness: 0.35 }),
+      radio: m('#121214', { roughness: 0.45 }),
+      oliveDark: m('#4d5130', { roughness: 0.9 }),
+      agentHair: m('#5a3320', { roughness: 0.95 }),
+      agentHairTip: m('#8c5a33', { roughness: 0.95 }),
+    };
+  }
   return {};
+}
+
+// --- Field Agent: Teile, die auf die normale Figur gesetzt werden ----------------
+// Maße des Oberkörpers wie bei der normalen Figur (Kapsel r 0.2, Länge 0.36, Tiefe 0.72).
+const VEST_GAP = 0.5; // halbe Öffnung vorne (Bogenmaß)
+const VEST_R = 0.214;
+const VEST_Y0 = 0.8;
+const VEST_Y1 = 1.24;
+
+/** Oberkörper: Henley, offene Weste mit Brusttaschen und Paspel, Gürtel, Funkgerät. */
+export function AgentBody({ mats, shoulder }) {
+  const arc = Math.PI * 2 - VEST_GAP * 2;
+  const vestH = VEST_Y1 - VEST_Y0;
+  const edgeAt = (side) => [Math.sin(side * VEST_GAP) * VEST_R, Math.cos(VEST_GAP) * VEST_R * 0.74];
+  return (
+    <group>
+      {/* Oberkörper (Form wie die normale Figur) im Henley */}
+      <mesh position={[0, 1.0, 0]} scale={[1, 1, 0.72]} material={mats.henley} castShadow>
+        <capsuleGeometry args={[0.2, 0.36, 6, 16]} />
+      </mesh>
+      {/* Knopfleiste am Kragen */}
+      <mesh position={[0, 1.215, 0.142]} rotation={[-0.12, 0, 0]} material={mats.henleyLight}>
+        <boxGeometry args={[0.036, 0.11, 0.008]} />
+      </mesh>
+      {[1.25, 1.215, 1.18].map((y) => (
+        <mesh key={y} position={[0, y, 0.148]} material={mats.button}>
+          <sphereGeometry args={[0.0075, 8, 6]} />
+        </mesh>
+      ))}
+      {/* Schultern */}
+      {[-1, 1].map((side) => (
+        <mesh key={side} position={[side * shoulder.x, shoulder.y, shoulder.z - 0.04]} material={mats.henley}>
+          <sphereGeometry args={[0.075, 12, 10]} />
+        </mesh>
+      ))}
+      {/* Hals mit rundem Henley-Kragen */}
+      <mesh position={[0, 1.36, 0]} material={mats.skin}>
+        <cylinderGeometry args={[0.055, 0.065, 0.12, 12]} />
+      </mesh>
+      <mesh position={[0, 1.31, 0]} material={mats.henleyLight}>
+        <cylinderGeometry args={[0.074, 0.08, 0.045, 14]} />
+      </mesh>
+
+      {/* Weste: offen nach vorne */}
+      <group scale={[1, 1, 0.74]}>
+        <mesh position={[0, (VEST_Y0 + VEST_Y1) / 2, 0]} material={mats.vest} castShadow>
+          <cylinderGeometry args={[VEST_R, VEST_R * 1.02, vestH, 20, 1, true, VEST_GAP, arc]} />
+        </mesh>
+        {/* Paspel oben und unten */}
+        {[VEST_Y0, VEST_Y1].map((y) => (
+          <group key={y} position={[0, y, 0]} rotation={[0, -(Math.PI / 2 + VEST_GAP), 0]}>
+            <mesh rotation={[Math.PI / 2, 0, 0]} material={mats.piping}>
+              <torusGeometry args={[VEST_R + 0.002, 0.0045, 5, 28, arc]} />
+            </mesh>
+          </group>
+        ))}
+      </group>
+      {/* Paspel an den Vorderkanten */}
+      {[-1, 1].map((side) => {
+        const [ex, ez] = edgeAt(side);
+        return (
+          <mesh key={side} position={[ex, (VEST_Y0 + VEST_Y1) / 2, ez + 0.002]} material={mats.piping}>
+            <boxGeometry args={[0.009, vestH, 0.009]} />
+          </mesh>
+        );
+      })}
+      {/* Schulterträger der Weste */}
+      {[-1, 1].map((side) => (
+        <mesh key={side} position={[side * 0.13, 1.27, 0.01]} rotation={[0, 0, side * -0.35]} material={mats.vest}>
+          <boxGeometry args={[0.07, 0.03, 0.2]} />
+        </mesh>
+      ))}
+      {/* Zwei Brusttaschen mit Klappe */}
+      {[-1, 1].map((side) => (
+        <group key={side} position={[side * 0.135, 1.07, 0.122]} rotation={[0, side * 0.62, 0]}>
+          <mesh material={mats.vestDark}>
+            <boxGeometry args={[0.075, 0.08, 0.014]} />
+          </mesh>
+          <mesh position={[0, 0.037, 0.006]} material={mats.vest}>
+            <boxGeometry args={[0.08, 0.022, 0.012]} />
+          </mesh>
+        </group>
+      ))}
+      {/* Funkgerät am linken Schulterträger (links = +x) */}
+      <group position={[0.115, 1.2, 0.135]} rotation={[-0.1, 0.5, 0]}>
+        <mesh material={mats.radio}>
+          <boxGeometry args={[0.036, 0.06, 0.022]} />
+        </mesh>
+        <mesh position={[-0.01, 0.05, 0]} material={mats.radio}>
+          <cylinderGeometry args={[0.004, 0.005, 0.05, 6]} />
+        </mesh>
+        <mesh position={[0.006, 0.012, 0.012]} material={mats.button}>
+          <boxGeometry args={[0.016, 0.018, 0.003]} />
+        </mesh>
+      </group>
+      {/* Gürtel mit eckiger Schnalle und Tasche an der rechten Hüfte (rechts = −x) */}
+      <mesh position={[0, 0.77, 0]} scale={[1, 1, 0.74]} material={mats.leather}>
+        <cylinderGeometry args={[0.198, 0.196, 0.04, 20]} />
+      </mesh>
+      <mesh position={[0, 0.77, 0.148]} material={mats.metal}>
+        <boxGeometry args={[0.04, 0.034, 0.008]} />
+      </mesh>
+      <mesh position={[0, 0.77, 0.151]} material={mats.leather}>
+        <boxGeometry args={[0.024, 0.018, 0.006]} />
+      </mesh>
+      <mesh position={[-0.175, 0.74, 0.05]} rotation={[0, -0.9, 0]} material={mats.leather}>
+        <boxGeometry args={[0.06, 0.07, 0.035]} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Beine: Oberschenkeltaschen der Cargohose, Stiefelschaft und helle Sohle. */
+export function AgentLegs({ mats }) {
+  return (
+    <group>
+      {[-1, 1].map((side) => (
+        <group key={side}>
+          {/* Taschen außen am Oberschenkel */}
+          <mesh position={[side * 0.168, 0.7, 0.2]} material={mats.oliveDark}>
+            <boxGeometry args={[0.02, 0.07, 0.11]} />
+          </mesh>
+          <mesh position={[side * 0.172, 0.74, 0.2]} material={mats.trousers}>
+            <boxGeometry args={[0.02, 0.022, 0.115]} />
+          </mesh>
+          {/* Stiefelschaft mit Schnürung */}
+          <mesh position={[side * 0.1, 0.14, 0.38]} material={mats.shoe}>
+            <cylinderGeometry args={[0.068, 0.07, 0.14, 12]} />
+          </mesh>
+          {[0.1, 0.14, 0.18].map((y) => (
+            <mesh key={y} position={[side * 0.1, y, 0.448]} material={mats.sole}>
+              <boxGeometry args={[0.03, 0.005, 0.004]} />
+            </mesh>
+          ))}
+          {/* Sohle */}
+          <mesh position={[side * 0.1, 0.012, 0.42]} scale={[1, 1, 1.6]} material={mats.sole}>
+            <cylinderGeometry args={[0.068, 0.068, 0.02, 12]} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Frisur: kurz, verwuschelt, Tolle vorne nach oben und hinten, hellere Spitzen. */
+const QUIFF = [
+  // [x, y, z, Neigung (− = nach hinten), seitlich, Länge, Dicke]
+  [0, 0.135, 0.08, -0.5, 0, 0.12, 0.055],
+  [-0.05, 0.132, 0.072, -0.6, 0.25, 0.105, 0.05],
+  [0.05, 0.132, 0.072, -0.6, -0.25, 0.105, 0.05],
+  [-0.088, 0.112, 0.045, -0.7, 0.6, 0.075, 0.042],
+  [0.088, 0.112, 0.045, -0.7, -0.6, 0.075, 0.042],
+  [-0.025, 0.145, 0.035, -1.05, 0.15, 0.09, 0.048],
+  [0.03, 0.145, 0.03, -1.05, -0.12, 0.09, 0.048],
+  [-0.075, 0.13, -0.005, -1.2, 0.5, 0.07, 0.04],
+  [0.075, 0.13, -0.005, -1.2, -0.5, 0.07, 0.04],
+  [0, 0.15, -0.05, -1.45, 0.05, 0.07, 0.042],
+  [-0.05, 0.13, -0.09, -1.8, 0.35, 0.06, 0.036],
+  [0.05, 0.13, -0.09, -1.8, -0.35, 0.06, 0.036],
+];
+export function AgentHair({ mats }) {
+  return (
+    <group>
+      {/* kurzer Haaransatz: vorne hoch, hinten tief (keine Strähnen über den Augen) */}
+      <mesh position={[0, 0.0, -0.012]} rotation={[-0.78, 0, 0]} scale={[1.0, 1.1, 1.07]} material={mats.agentHair}>
+        <sphereGeometry args={[0.16, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52]} />
+      </mesh>
+      {/* Strähnen und Tolle */}
+      {QUIFF.map(([x, y, z, back, side, len, r], i) => (
+        <group key={i} position={[x, y, z]} rotation={[back, 0, side]}>
+          <mesh position={[0, len * 0.32, 0]} scale={[1, 1, 0.6]} material={mats.agentHair}>
+            <coneGeometry args={[r, len * 0.64, 7]} />
+          </mesh>
+          <mesh position={[0, len * 0.78, 0]} scale={[1, 1, 0.6]} material={mats.agentHairTip}>
+            <coneGeometry args={[r * 0.42, len * 0.32, 7]} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
 }
 
 /** Oberkörper der geheimen Figur (im Körper-Group, dreht sich mit). */
