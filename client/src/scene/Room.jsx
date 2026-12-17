@@ -484,10 +484,10 @@ export default function Room({ onSecret }) {
       <Bar onSecret={onSecret} />
 
       {[-4.2, -2.9, 2.9, 4.2].map((z, i) => (
-        <SlotMachine key={`l${z}`} position={[-HALF + 0.4, 0, z]} rotationY={Math.PI / 2} color={SCREEN_COLORS[i]} />
+        <SlotMachine key={`l${z}`} id={`l${i}`} position={[-HALF + 0.4, 0, z]} rotationY={Math.PI / 2} color={SCREEN_COLORS[i]} />
       ))}
       {[-4.2, -2.9, 2.9, 4.2].map((z, i) => (
-        <SlotMachine key={`r${z}`} position={[HALF - 0.4, 0, z]} rotationY={-Math.PI / 2} color={SCREEN_COLORS[(i + 2) % 6]} />
+        <SlotMachine key={`r${z}`} id={`r${i}`} position={[HALF - 0.4, 0, z]} rotationY={-Math.PI / 2} color={SCREEN_COLORS[(i + 2) % 6]} />
       ))}
 
       <BackgroundTable position={[-4.9, 0, 0.6]} />

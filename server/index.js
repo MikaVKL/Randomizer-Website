@@ -248,6 +248,8 @@ function publicState(room) {
     })),
     decks: [...getDecks().values()].map((d) => ({ id: d.id, name: d.name })),
     poker: room.settings.mode === 'poker' ? publicPoker(room) : null,
+    // Chips pro Spieler (Poker und Spielautomaten teilen sich das Konto)
+    chips: Object.fromEntries(room.players.filter((p) => !p.kicked).map((p) => [p.id, liveChips(room, p)])),
   };
 }
 
@@ -349,6 +351,38 @@ function chipsOf(room, player) {
   const bank = room.poker.bank;
   if (!bank.has(bankKey(player))) bank.set(bankKey(player), room.settings.pokerStartChips);
   return bank.get(bankKey(player));
+}
+
+/** Chips, wie man sie gerade sieht (in einer laufenden Hand: was noch vor einem liegt). */
+function liveChips(room, player) {
+  const seat = room.poker.hand?.players.find((s) => s.id === player.id);
+  return seat ? seat.chips : chipsOf(room, player);
+}
+
+// ---------------------------------------------------------------------------
+// Spielautomaten: Server würfelt, Chips aus demselben Konto wie beim Poker
+// ---------------------------------------------------------------------------
+// Symbole wie auf den Walzen: 0 = 7, 1 = Kirschen, 2 = BAR, 3 = Glocke, 4 = Stern, 5 = Diamant
+const SLOT_BET = 20;
+const SLOT_WEIGHTS = [2, 5, 4, 5, 4, 3];
+const SLOT_PAY3 = [150, 10, 30, 15, 25, 50]; // drei gleiche, Vielfaches des Einsatzes
+const SLOT_PAY_CHERRIES = 2; // zwei Kirschen
+const SLOT_COOLDOWN_MS = 2600;
+const SLOT_MACHINES = new Set(['l0', 'l1', 'l2', 'l3', 'r0', 'r1', 'r2', 'r3']);
+
+function rollSymbol() {
+  let r = randomInt(SLOT_WEIGHTS.reduce((a, b) => a + b, 0));
+  for (let i = 0; i < SLOT_WEIGHTS.length; i++) {
+    if (r < SLOT_WEIGHTS[i]) return i;
+    r -= SLOT_WEIGHTS[i];
+  }
+  return 0;
+}
+
+function slotPayout(reels) {
+  const [a, b, c] = reels;
+  if (a === b && b === c) return SLOT_PAY3[a];
+  return reels.filter((x) => x === 1).length === 2 ? SLOT_PAY_CHERRIES : 0;
 }
 
 function stopPokerTimers(room) {
@@ -942,7 +976,7 @@ io.on('connection', (socket) => {
     if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
     const { room, player } = ctx;
     if (room.poker.hand?.players.some((s) => s.id === player.id && !s.folded)) return reply({ error: 'Erst nach der Hand.' });
-    if (chipsOf(room, player) > 0) return reply({ error: 'Du hast noch Chips.' });
+    if (chipsOf(room, player) >= SLOT_BET) return reply({ error: 'Du hast noch Chips.' });
     room.poker.bank.set(bankKey(player), room.settings.pokerStartChips);
     broadcast(room);
     reply({ ok: true });
@@ -959,6 +993,33 @@ io.on('connection', (socket) => {
     ctx.room.poker.lastHand = null;
     broadcast(ctx.room);
     reply({ ok: true });
+  });
+
+  // --- Spielautomaten -----------------------------------------------------
+  socket.on('slot:spin', (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const ctx = context();
+    if (!ctx) return reply({ error: 'Du bist an keinem Tisch.' });
+    const { room, player } = ctx;
+    const machine = String(payload?.machine ?? '');
+    if (!SLOT_MACHINES.has(machine)) return reply({ error: 'Unbekannter Automat.' });
+    if (room.poker.hand?.players.some((s) => s.id === player.id)) {
+      return reply({ error: 'Erst die Poker-Hand zu Ende spielen.' });
+    }
+    const now = Date.now();
+    if (now - (player.lastSlot ?? 0) < SLOT_COOLDOWN_MS) return reply({ error: 'Die Walzen drehen noch.' });
+    const chips = chipsOf(room, player);
+    if (chips < SLOT_BET) return reply({ error: `Zu wenig Chips (${SLOT_BET} pro Spiel). Hol dir neue beim Poker oder unten.` });
+    player.lastSlot = now;
+    const reels = [rollSymbol(), rollSymbol(), rollSymbol()];
+    const win = slotPayout(reels) * SLOT_BET;
+    room.poker.bank.set(bankKey(player), chips - SLOT_BET + win);
+    const jackpot = reels.every((x) => x === 0);
+    const spun = { playerId: player.id, name: player.name, machine, reels, win, jackpot, bet: SLOT_BET };
+    socket.to(room.code).emit('slot:spun', spun);
+    if (jackpot) console.log(`[${room.code}] Jackpot am Automaten!`);
+    broadcast(room);
+    reply({ ok: true, ...spun });
   });
 
   // --- Glücksrad (nur Host) -------------------------------------------------

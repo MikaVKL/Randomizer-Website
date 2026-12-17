@@ -218,6 +218,16 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
           <button className="small" onClick={copyLink}>
             {copied ? 'Kopiert!' : 'Einladungslink'}
           </button>
+          {room.chips?.[playerId] != null && (
+            <span className="chip-count" title="Deine Chips (Poker und Spielautomaten)">
+              {room.chips[playerId].toLocaleString('de-DE')}
+            </span>
+          )}
+          {room.chips?.[playerId] < 20 && !room.poker?.hand?.seats.some((x) => x.id === playerId) && (
+            <button className="small" onClick={() => emitWithAck('poker:rebuy')}>
+              Neue Chips
+            </button>
+          )}
         </div>
         <div className="top-right">
           <VolumeControl />

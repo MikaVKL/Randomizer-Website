@@ -172,6 +172,16 @@ Unter **Einstellungen → ♠ Poker** wird der Tisch zum Pokertisch (No Limit Ho
 - Pleite? „Neue Chips holen“. Der Host kann alle Chips zurücksetzen.
 - Kartendesign „Nachtblau“: eigene Gestaltung, Bilder in `client/public/poker/`.
 
+## Spielautomaten
+
+Die Automaten an den Wänden laufen mit denselben Chips wie beim Poker (oben links neben dem Tischcode).
+
+- Anklicken = Hebel ziehen, ein Spiel kostet 20 Chips. Der Server würfelt die Walzen, alle sehen den Automaten drehen.
+- Gewinne (Vielfaches des Einsatzes): 7-7-7 ×150 (Jackpot), 3 Diamanten ×50, 3× BAR ×30, 3 Sterne ×25, 3 Glocken ×15, 3 Kirschen ×10, 2 Kirschen ×2. Die Tabelle steht auch auf jedem Automaten.
+- Beim Jackpot gibt es für alle die Show: Lichter, Münzregen, Fanfare und eine Meldung.
+- Während man in einer Poker-Hand sitzt, ist der Automat gesperrt. Unter 20 Chips gibt es oben „Neue Chips“.
+- Beim Poker läuft eigene Agenten-Jazz-Musik (im Ton-Menü abschaltbar).
+
 ## Karten anpassen (Buffs & Debuffs)
 
 Als Host klickst du am Tisch auf **Karten bearbeiten**. Dort kannst du:

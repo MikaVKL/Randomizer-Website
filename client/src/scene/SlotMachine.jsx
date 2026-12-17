@@ -1,20 +1,23 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { sfx } from '../sound.js';
 import { fx } from '../fx.js';
+import { socket, emitWithAck } from '../socket.js';
+
+const SYMBOL_NAMES = ['Siebenen', 'Kirschen', 'BAR', 'Glocken', 'Sterne', 'Diamanten'];
+const toast = (text) => window.dispatchEvent(new CustomEvent('impostor-toast', { detail: text }));
+const fmt = (n) => Number(n).toLocaleString('de-DE');
 
 /*
- * Spielautomat an der Wand: anklicken = Hebel ziehen. Drei Walzen drehen sich und bleiben
- * nacheinander stehen; bei drei gleichen Symbolen gibt es Jackpot (Lichter, Münzregen).
- * Läuft nur bei dir (die anderen sehen deinen Automaten nicht drehen).
+ * Spielautomat an der Wand: anklicken = Hebel ziehen (kostet Chips). Der Server würfelt die
+ * Walzen; alle sehen den Automaten drehen. Bei drei Siebenen gibt es die Jackpot-Show für alle.
  */
 
 const SYMBOLS = 6;
 const REEL_R = 0.105;
 const REEL_Y = 1.2;
 const REEL_Z = 0.127;
-const JACKPOT_CHANCE = 0.2;
 const STOP_TIMES = [1.1, 1.55, 2.0];
 
 let reelTexture = null;
@@ -143,6 +146,50 @@ function getReelTexture() {
 }
 
 const signCache = new Map();
+let payTexture = null;
+function getPayTexture() {
+  if (payTexture) return payTexture;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 300;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#120c18';
+  ctx.fillRect(0, 0, 512, 300);
+  ctx.strokeStyle = '#e8c24a';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(8, 8, 496, 284);
+  ctx.fillStyle = '#ffd36b';
+  ctx.font = 'bold 30px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('GEWINNE', 256, 46);
+  const rows = [
+    ['7  7  7', '×150'],
+    ['3 Diamanten', '×50'],
+    ['BAR BAR BAR', '×30'],
+    ['3 Sterne', '×25'],
+    ['3 Glocken', '×15'],
+    ['3 Kirschen', '×10'],
+    ['2 Kirschen', '×2'],
+  ];
+  ctx.font = '24px Arial, sans-serif';
+  rows.forEach(([a, b], i) => {
+    const y = 84 + i * 28;
+    ctx.fillStyle = i === 0 ? '#ff5a4a' : '#f2ecff';
+    ctx.textAlign = 'left';
+    ctx.fillText(a, 60, y);
+    ctx.textAlign = 'right';
+    ctx.fillText(b, 452, y);
+  });
+  ctx.fillStyle = '#b9bdf0';
+  ctx.textAlign = 'center';
+  ctx.font = '20px Arial, sans-serif';
+  ctx.fillText('Einsatz: 20 Chips pro Spiel', 256, 288);
+  payTexture = new THREE.CanvasTexture(c);
+  payTexture.colorSpace = THREE.SRGBColorSpace;
+  payTexture.anisotropy = 8;
+  return payTexture;
+}
+
 function getSignTexture(color) {
   if (signCache.has(color)) return signCache.get(color);
   const canvas = document.createElement('canvas');
@@ -174,7 +221,7 @@ function getSignTexture(color) {
 const smooth = (t) => t * t * (3 - 2 * t);
 const COINS = 16;
 
-export default function SlotMachine({ position, rotationY, color }) {
+export default function SlotMachine({ id, position, rotationY, color }) {
   const reels = useRef([]);
   const lever = useRef();
   const bulbs = useRef([]);
@@ -201,16 +248,31 @@ export default function SlotMachine({ position, rotationY, color }) {
     return list;
   }, []);
 
-  const pull = (e) => {
+  const busy = () => spin.current && performance.now() - spin.current.start < (STOP_TIMES[2] + 0.6) * 1000;
+  const waiting = useRef(false);
+  const pull = async (e) => {
     e.stopPropagation();
-    if (spin.current && performance.now() - spin.current.start < (STOP_TIMES[2] + 1.8) * 1000) return;
-    const win = Math.random() < JACKPOT_CHANCE;
-    const first = Math.floor(Math.random() * SYMBOLS);
-    let targets = [first, first, first];
-    if (!win) {
-      do targets = targets.map(() => Math.floor(Math.random() * SYMBOLS));
-      while (targets[0] === targets[1] && targets[1] === targets[2]);
+    if (busy() || waiting.current) return;
+    waiting.current = true;
+    sfx.lever();
+    const res = await emitWithAck('slot:spin', { machine: id });
+    waiting.current = false;
+    if (res?.error) {
+      toast(res.error);
+      return;
     }
+    start(res, true);
+  };
+  // Andere Spieler an diesem Automaten
+  useEffect(() => {
+    const onSpun = (data) => {
+      if (data.machine === id) start(data, false);
+    };
+    socket.on('slot:spun', onSpun);
+    return () => socket.off('slot:spun', onSpun);
+  });
+
+  const start = ({ reels: targets, win, jackpot, name, bet }, mine) => {
     const step = (Math.PI * 2) / SYMBOLS;
     spin.current = {
       start: performance.now(),
@@ -220,12 +282,17 @@ export default function SlotMachine({ position, rotationY, color }) {
         const diff = (((goal - a) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
         return a + (3 + i) * Math.PI * 2 + diff;
       }),
-      win,
+      win: jackpot,
+      payout: win,
+      mine,
+      name,
+      bet,
+      targets,
       stopped: [false, false, false],
       lastTick: 0,
       done: false,
     };
-    sfx.lever();
+    if (!mine) sfx.lever();
   };
 
   useFrame(() => {
@@ -250,14 +317,25 @@ export default function SlotMachine({ position, rotationY, color }) {
           sfx.reelStop();
         }
       });
-      if (t < STOP_TIMES[2] && now - s.lastTick > 70) {
+      if (s.mine && t < STOP_TIMES[2] && now - s.lastTick > 70) {
         s.lastTick = now;
         sfx.reelTick();
       }
       if (t >= STOP_TIMES[2] && !s.done) {
         s.done = true;
-        if (s.win) sfx.jackpot();
-        else sfx.lose();
+        const [a, b, c] = s.targets;
+        const what = a === b && b === c ? `3 ${SYMBOL_NAMES[a]}` : '2 Kirschen';
+        if (s.win) {
+          sfx.jackpot();
+          sfx.fanfare();
+          fx.flashUntil = now + 160;
+          toast(`🎰 JACKPOT! ${s.mine ? 'Du gewinnst' : `${s.name} gewinnt`} ${fmt(s.payout)} Chips!`);
+        } else if (s.payout > 0) {
+          if (s.mine) {
+            sfx.jackpot();
+            toast(`${what}: +${fmt(s.payout)} Chips`);
+          } else if (s.payout >= s.bet * 25) toast(`${s.name} gewinnt ${fmt(s.payout)} Chips am Automaten`);
+        } else if (s.mine) sfx.lose();
       }
     }
     // Lichterkette: läuft im Kreis, beim Jackpot wild blinken
@@ -269,7 +347,7 @@ export default function SlotMachine({ position, rotationY, color }) {
     });
     // Münzen fliegen aus der Schale
     if (coins.current) {
-      const ct = s?.win ? t - STOP_TIMES[2] : -1;
+      const ct = s && (s.win || s.payout >= s.bet * 10) ? t - STOP_TIMES[2] : -1;
       coins.current.visible = ct > 0 && ct < 2;
       if (coins.current.visible) {
         coins.current.children.forEach((coin, i) => {
@@ -383,6 +461,11 @@ export default function SlotMachine({ position, rotationY, color }) {
         <mesh position={[0.22, 0.79, 0.33]} rotation={[-0.45, 0, 0]}>
           <boxGeometry args={[0.012, 0.021, 0.06]} />
           <meshStandardMaterial color="#050505" />
+        </mesh>
+        {/* Gewinntabelle */}
+        <mesh position={[0, 0.56, 0.302]}>
+          <planeGeometry args={[0.56, 0.33]} />
+          <meshBasicMaterial map={getPayTexture()} toneMapped={false} />
         </mesh>
         {/* Münzschale */}
         <mesh position={[0, 0.3, 0.31]}>
