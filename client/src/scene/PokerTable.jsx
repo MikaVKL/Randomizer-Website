@@ -14,7 +14,7 @@ const PW = PH * (360 / 504);
 const LIE = TABLE_TOP + 0.004;
 const BOARD_R = 0.42; // Abstand der Board-Mitte von der Tischmitte, Richtung Betrachter
 const BOARD_SCALE = 1.4;
-const BOARD_TILT = 0.5;
+const BOARD_PEEK_TILT = 1.0; // so weit stellen sich die Karten beim Drüberfahren auf
 const BOARD_GAP = PW + 0.025;
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -78,6 +78,12 @@ function PokerCard({
   lift = 0,
   held = false,
   heldIndex = 0,
+  peek = false,
+  peekFace = true,
+  peekYaw = null,
+  peekTilt = 1.0,
+  peekScale = null,
+  peekLift = 0.03,
   onClick,
   onHover,
 }) {
@@ -85,6 +91,7 @@ function PokerCard({
   const flipper = useRef();
   const flip = useRef(faceUp ? 0 : Math.PI);
   const hold = useRef(0);
+  const peekAmt = useRef(0);
   const { camera } = useThree();
   const front = useMemo(
     () => new THREE.MeshStandardMaterial({ transparent: true, alphaTest: 0.05, roughness: 0.55 }),
@@ -120,13 +127,22 @@ function PokerCard({
       tmpV.y += Math.sin(t * Math.PI) * 0.05;
       spinIn = (1 - e) * 1.6;
     } else tmpV.copy(to);
-    tmpV.y += Math.sin(tilt) * (PH * scale) / 2 + lift;
-    tmpQ.setFromAxisAngle(Y_AXIS, yaw + spinIn).multiply(tmpQ2.setFromAxisAngle(X_AXIS, tilt));
+    // Drüberfahren: Karte stellt sich zum Betrachter auf
+    peekAmt.current = THREE.MathUtils.damp(peekAmt.current, peek && t >= 1 ? 1 : 0, 10, delta);
+    const p = peekAmt.current;
+    const tl = tilt + (peekTilt - tilt) * p;
+    const sc = scale + ((peekScale ?? scale) - scale) * p;
+    tmpV.y += Math.sin(tl) * (PH * sc) / 2 + lift + peekLift * p;
+    tmpQ.setFromAxisAngle(Y_AXIS, yaw + spinIn).multiply(tmpQ2.setFromAxisAngle(X_AXIS, tl));
+    if (p > 0.001 && peekYaw != null) {
+      tmpQ3.setFromAxisAngle(Y_AXIS, peekYaw).multiply(tmpQ2.setFromAxisAngle(X_AXIS, tl));
+      tmpQ.slerp(tmpQ3, p);
+    }
     // In der Hand: vor die Kamera, leicht aufgefächert
     hold.current = THREE.MathUtils.damp(hold.current, held && t >= 1 ? 1 : 0, 9, delta);
     const h = hold.current;
     if (h > 0.001) {
-      tmpV2.set((heldIndex - 0.5) * 0.11, 0.0 + (heldIndex === 0 ? 0.004 : 0), -0.46).applyQuaternion(camera.quaternion).add(camera.position);
+      tmpV2.set((heldIndex - 0.5) * 0.11, heldIndex === 0 ? 0.004 : 0, -0.465 + heldIndex * 0.012).applyQuaternion(camera.quaternion).add(camera.position);
       tmpV.lerp(tmpV2, h);
       // Fächer: um die Blickachse drehen (nach HELD_FACE zeigt lokal +y zum Betrachter)
       tmpQ2.copy(camera.quaternion).multiply(HELD_FACE).multiply(tmpQ3.setFromAxisAngle(Y_AXIS, (0.5 - heldIndex) * 0.16));
@@ -136,15 +152,15 @@ function PokerCard({
     }
     g.position.copy(tmpV);
     g.quaternion.copy(tmpQ);
-    g.scale.setScalar(scale * (1 - h) + h * 0.78);
+    g.scale.setScalar(sc * (1 - h) + h * 0.78);
     // in der Hand etwas aufhellen (sonst im Schatten des eigenen Kopfes)
     front.emissiveIntensity = h * 0.55;
     // Erst aufdecken, wenn die Karte liegt
-    const wantUp = (faceUp || h > 0.5) && t >= 1;
+    const wantUp = (faceUp || h > 0.5 || (peekFace && p > 0.35)) && t >= 1;
     flip.current = THREE.MathUtils.damp(flip.current, wantUp ? 0 : Math.PI, 7, delta);
     flipper.current.rotation.z = flip.current;
-    if (h < 0.5) g.position.y += Math.sin(flip.current) * 0.09;
-    const o = THREE.MathUtils.damp(front.opacity, dim && h < 0.5 ? 0.35 : 1, 6, delta);
+    if (h < 0.5) g.position.y += Math.sin(flip.current) * 0.09 * (1 - p * 0.7);
+    const o = THREE.MathUtils.damp(front.opacity, dim && h < 0.5 && p < 0.5 ? 0.35 : 1, 6, delta);
     front.opacity = o;
     back.opacity = o;
   });
@@ -428,7 +444,16 @@ function TurnRing({ target, deadline, total }) {
 const REVEAL_DELAY = 600; // ms nach Ende der Hand, bevor der Pot verteilt wird
 
 export default function PokerTable({ poker, hole, playerId, angleOf, dealStart, held = false, onToggleHold }) {
-  const [boardHover, setBoardHover] = useState(false);
+  // Worüber die Maus gerade ist: 'board', 'mine' oder die ID eines aufgedeckten Mitspielers
+  const [hoverKey, setHoverKey] = useState(null);
+  const hoverTimer = useRef(null);
+  const hoverFor = (key) => (on) => {
+    clearTimeout(hoverTimer.current);
+    if (on) setHoverKey(key);
+    // kurze Verzögerung, damit die Karte beim Aufstellen nicht flackert
+    else hoverTimer.current = setTimeout(() => setHoverKey((k) => (k === key ? null : k)), 140);
+  };
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
   useEffect(() => preloadPokerCards(), []);
   const hand = poker?.hand ?? null;
   const result = poker?.result && poker.result.handNo === poker.handNo ? poker.result : null;
@@ -531,9 +556,12 @@ export default function PokerTable({ poker, hole, playerId, angleOf, dealStart, 
           code={code}
           to={boardAt(i)}
           yaw={myAngle}
-          tilt={BOARD_TILT}
           scale={BOARD_SCALE}
-          onHover={setBoardHover}
+          peek={hoverKey === 'board'}
+          peekYaw={myAngle}
+          peekTilt={BOARD_PEEK_TILT}
+          peekScale={BOARD_SCALE * 1.2}
+          onHover={hoverFor('board')}
           from={boardFrom}
           flyAt={bt.times[i] ?? -Infinity}
           faceUp
@@ -542,16 +570,6 @@ export default function PokerTable({ poker, hole, playerId, angleOf, dealStart, 
         />
       ))}
 
-      {/* Vergrößerte Ansicht beim Drüberfahren */}
-      {boardHover && board.length > 0 && (
-        <Html position={[boardAt(2).x, LIE + 0.45, boardAt(2).z]} center zIndexRange={[30, 20]}>
-          <div className="board-zoom">
-            {board.map((c) => (
-              <img key={c} src={cardUrl(c)} alt={c} />
-            ))}
-          </div>
-        </Html>
-      )}
       {/* Pot */}
       <ChipStack amount={potShown} position={potPos} />
       {potShown > 0 && (
@@ -583,7 +601,11 @@ export default function PokerTable({ poker, hole, playerId, angleOf, dealStart, 
         if (angle == null) return null;
         const mine = seat.id === playerId;
         const shown = reveal[seat.id] ?? (mine && hole?.handNo === poker.handNo ? hole.cards : null);
-        const faceUp = !!reveal[seat.id] || (mine && !!shown && !seat.folded);
+        // Eigene Karten liegen verdeckt, bis man drüberfährt oder sie in die Hand nimmt
+        const revealed = !!reveal[seat.id];
+        const faceUp = revealed;
+        const canPeek = revealed || (mine && !!shown && !seat.folded);
+        const peekKey = mine ? 'mine' : seat.id;
         const won = winners.has(seat.id) && paid;
         const stackAmount = result && !paid ? seat.chips - (result.won[seat.id] ?? 0) : seat.chips;
         const canHold = mine && !!shown && !seat.folded && !result;
@@ -597,9 +619,14 @@ export default function PokerTable({ poker, hole, playerId, angleOf, dealStart, 
                   code={shown?.[c] ?? null}
                   to={spot}
                   yaw={angle + (c - 0.5) * 0.12}
-                  tilt={mine && !seat.folded ? 0.12 : 0}
                   held={held && canHold}
                   heldIndex={c}
+                  peek={canPeek && hoverKey === peekKey && !(held && canHold)}
+                  peekYaw={myAngle + (c - 0.5) * 0.1}
+                  peekTilt={mine ? 1.0 : 1.05}
+                  peekScale={mine ? 1.25 : 1.8}
+                  peekLift={mine ? 0.03 : 0.06}
+                  onHover={canPeek ? hoverFor(peekKey) : undefined}
                   onClick={canHold ? onToggleHold : undefined}
                   from={live ? fromFor(angle) : null}
                   flyAt={live ? dealStart + (cardLandTime(k + c * n) - DEAL_FLIGHT) * 1000 : -Infinity}
@@ -609,6 +636,11 @@ export default function PokerTable({ poker, hole, playerId, angleOf, dealStart, 
                 />
               );
             })}
+            {revealed && !mine && result?.hands?.[seat.id]?.name && (
+              <Html position={seatPoint(angle, CARD_SPOT_RADIUS - 0.05, 0, LIE + 0.16)} center zIndexRange={[6, 0]}>
+                <div className={`showdown-label${winners.has(seat.id) ? ' win' : ''}`}>{result.hands[seat.id].name}</div>
+              </Html>
+            )}
             <ChipStack amount={stackAmount} position={stackPos(angle)} rotationY={angle} />
             <AllInPush id={seat.id} from={stackPos(angle)} to={betPos(angle)} rotationY={angle} />
             <BetStack id={seat.id} amount={result ? 0 : seat.bet} position={betPos(angle)} rotationY={angle} />

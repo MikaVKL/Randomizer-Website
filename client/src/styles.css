@@ -384,6 +384,5 @@ button.active { border-color: var(--gold); }
 @keyframes feed-in { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: none; } }
 .bet-input { width: 84px; padding: 5px 8px; border-radius: 8px; border: 1px solid rgba(224, 164, 48, 0.6); background: rgba(0, 0, 0, 0.35); color: #ffd36b; font-weight: 700; text-align: right; font-size: 0.95rem; }
 
-.board-zoom { display: flex; gap: 8px; padding: 10px; border-radius: 14px; background: rgba(8, 10, 30, 0.85); border: 1px solid rgba(185, 189, 240, 0.5); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6); pointer-events: none; animation: card-pop 0.18s both; }
-.board-zoom img { width: 96px; border-radius: 7px; }
-@media (max-width: 600px) { .board-zoom img { width: 60px; } }
+.showdown-label { padding: 3px 10px; border-radius: 10px; background: rgba(10, 8, 20, 0.8); color: #e8e6f5; font: 600 13px system-ui, sans-serif; white-space: nowrap; pointer-events: none; border: 1px solid rgba(185, 189, 240, 0.35); }
+.showdown-label.win { color: #1a1300; background: #ffd36b; border-color: #fff0b8; box-shadow: 0 0 14px rgba(255, 211, 107, 0.6); }
