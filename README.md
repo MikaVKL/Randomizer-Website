@@ -201,7 +201,7 @@ Die Automaten an den Wänden laufen mit denselben Chips wie beim Poker (oben lin
 - Gewinne (Vielfaches des Einsatzes): 7-7-7 ×150 (Jackpot), 3 Diamanten ×50, 3× BAR ×30, 3 Sterne ×25, 3 Glocken ×15, 3 Kirschen ×10, 2 Kirschen ×2. Die Tabelle steht auch auf jedem Automaten.
 - Beim Jackpot gibt es für alle die Show: Lichter, Münzregen, Fanfare und eine Meldung.
 - Während man in einer Poker-Hand sitzt, ist der Automat gesperrt. Unter 20 Chips gibt es oben „Neue Chips“.
-- Beim Poker läuft eigene Agenten-Jazz-Musik (im Ton-Menü abschaltbar).
+- Beim Poker läuft Hintergrundmusik in Schleife (`client/public/music/poker.mp3`, im Ton-Menü abschaltbar).
 - Im Ton-Menü kann jeder **eigene Musik** von seinem Gerät wählen. Die Datei bleibt im eigenen Browser, wird nicht hochgeladen und läuft nur bei einem selbst.
 - Ein Zeitlimit pro Zug (30 s) kann der Host in den Poker-Einstellungen einschalten; standardmäßig wartet der Tisch.
 - Wer All-in geht und alles verliert, bekommt einen Ziegelstein an den Bildschirm geworfen (zum Ausprobieren: `/ziegel` in der Befehlszeile).

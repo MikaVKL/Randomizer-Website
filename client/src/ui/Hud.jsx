@@ -153,7 +153,7 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
   const wheelMode = room.settings.mode === 'wheel';
   const pokerMode = room.settings.mode === 'poker' && !!room.poker;
   const cardsMode = !wheelMode && !pokerMode;
-  // Agenten-Jazz läuft, solange gepokert wird
+  // Poker-Musik läuft, solange gepokert wird
   useEffect(() => {
     wantMusic(pokerMode);
     return () => wantMusic(false);

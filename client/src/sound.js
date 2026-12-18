@@ -548,18 +548,18 @@ function startAmbience() {
   setTimeout(blip, 3000);
 }
 
-// --- Poker-Musik: eigene Agenten-Surf-Jazz-Schleife, live erzeugt ------------------
-// Komplett selbst komponiert (Bass-Ostinato, Surf-Gitarre, Bläser-Stöße, Schlagzeug).
+// --- Poker-Musik: Musikdatei (client/public/music/poker.mp3) in Schleife ------------
+// Eigene Musik vom Gerät (siehe unten) ersetzt sie.
 const MUSIC_KEY = 'impostorTable.music';
+const BUILTIN_URL = '/music/poker.mp3';
+const BUILTIN_VOLUME = 0.45;
+const CUSTOM_VOLUME = 0.55;
 let musicOn = localStorage.getItem(MUSIC_KEY) !== '0';
 let musicWanted = false;
-let musicBus = null;
-let musicDelay = null;
-let musicTimer = null;
-let nextStepTime = 0;
-let step = 0;
-const BPM = 136;
-const STEP = 60 / BPM / 4; // Sechzehntel
+let musicEl = null;
+let musicGain = null;
+let musicSrc = '';
+let pauseTimer = null;
 const musicListeners = new Set();
 
 export const getMusicOn = () => musicOn;
@@ -579,57 +579,42 @@ export function wantMusic(on) {
   updateMusic();
 }
 
-const midi = (n) => 440 * 2 ** ((n - 69) / 12);
-
-function musicSetup() {
-  if (musicBus) return;
-  musicBus = ctx.createGain();
-  musicBus.gain.value = 0;
-  musicBus.connect(master);
-  // kurzes "Federhall"-Echo für die Gitarre
-  musicDelay = ctx.createDelay(1);
-  musicDelay.delayTime.value = STEP * 3;
-  const fb = ctx.createGain();
-  fb.gain.value = 0.32;
-  const tone = ctx.createBiquadFilter();
-  tone.type = 'lowpass';
-  tone.frequency.value = 2400;
-  musicDelay.connect(tone).connect(fb).connect(musicDelay);
-  const wet = ctx.createGain();
-  wet.gain.value = 0.5;
-  tone.connect(wet).connect(musicBus);
-}
-
 function updateMusic() {
-  const want = musicOn && musicWanted;
   if (!ctx) return; // startet nach dem ersten Klick (ensure ruft updateMusic nicht, daher unten ein Poll)
-  updateCustom(want && !!customUrl);
-  const play = want && !customUrl; // eigene Musik ersetzt die erzeugte Schleife
-  musicSetup();
+  const play = musicOn && musicWanted;
+  const src = customUrl || BUILTIN_URL;
+  if (!musicEl) {
+    musicEl = new Audio();
+    musicEl.loop = true;
+    musicEl.preload = 'auto';
+    musicGain = ctx.createGain();
+    musicGain.gain.value = 0;
+    ctx.createMediaElementSource(musicEl).connect(musicGain).connect(master);
+  }
+  if (musicSrc !== src) {
+    musicSrc = src;
+    musicEl.src = src;
+  }
   const now = ctx.currentTime;
-  musicBus.gain.cancelScheduledValues(now);
-  musicBus.gain.setTargetAtTime(play ? 0.32 : 0, now, play ? 0.6 : 0.35);
-  if (play && !musicTimer) {
-    step = 0;
-    nextStepTime = now + 0.1;
-    musicTimer = setInterval(scheduleMusic, 40);
-  } else if (!play && musicTimer) {
-    const timer = musicTimer;
-    musicTimer = null;
-    setTimeout(() => clearInterval(timer), 1500);
+  musicGain.gain.cancelScheduledValues(now);
+  musicGain.gain.setTargetAtTime(play ? (customUrl ? CUSTOM_VOLUME : BUILTIN_VOLUME) : 0, now, play ? 0.5 : 0.3);
+  clearTimeout(pauseTimer);
+  if (play && musicEl.paused) musicEl.play().catch(() => {});
+  if (!play && !musicEl.paused) {
+    pauseTimer = setTimeout(() => {
+      if (!(musicOn && musicWanted)) musicEl.pause();
+    }, 1200);
   }
 }
 // Falls die Musik gewünscht war, bevor der Ton freigeschaltet wurde
 setInterval(() => {
-  if (ctx && musicWanted && musicOn && (customUrl ? !customEl || customEl.paused : !musicTimer)) updateMusic();
+  if (ctx && musicWanted && musicOn && (!musicEl || musicEl.paused)) updateMusic();
 }, 1000);
 
 // --- Eigene Musik: Datei vom eigenen Gerät, bleibt nur in diesem Browser (IndexedDB) ---
 // Sie wird nicht hochgeladen und nur bei dir abgespielt.
 let customUrl = null;
 let customName = '';
-let customEl = null;
-let customGain = null;
 const customListeners = new Set();
 export const getCustomMusic = () => customName;
 export function onCustomMusic(fn) {
@@ -650,16 +635,12 @@ function idb(mode, fn) {
   });
 }
 function applyCustom(file) {
-  if (customEl) {
-    customEl.pause();
-    customEl.removeAttribute('src');
-  }
-  if (customUrl) URL.revokeObjectURL(customUrl);
+  const old = customUrl;
   customUrl = file ? URL.createObjectURL(file) : null;
   customName = file ? file.name || 'Eigene Musik' : '';
-  if (customEl && customUrl) customEl.src = customUrl;
   customListeners.forEach((fn) => fn(customName));
   updateMusic();
+  if (old) URL.revokeObjectURL(old);
 }
 /** Eigene Musikdatei setzen (null = zurück zur eingebauten Musik). */
 export async function setCustomMusic(file) {
@@ -674,138 +655,4 @@ if (typeof indexedDB !== 'undefined') {
   idb('readonly', (store) => store.get('music'))
     .then((file) => file && applyCustom(file))
     .catch(() => {});
-}
-function updateCustom(play) {
-  if (!customUrl) return;
-  if (!customEl) {
-    customEl = new Audio(customUrl);
-    customEl.loop = true;
-    customGain = ctx.createGain();
-    customGain.gain.value = 0;
-    ctx.createMediaElementSource(customEl).connect(customGain).connect(master);
-  }
-  const now = ctx.currentTime;
-  customGain.gain.cancelScheduledValues(now);
-  customGain.gain.setTargetAtTime(play ? 0.55 : 0, now, play ? 0.4 : 0.3);
-  if (play && customEl.paused) customEl.play().catch(() => {});
-  if (!play && !customEl.paused) {
-    const el = customEl;
-    setTimeout(() => {
-      if (!(musicOn && musicWanted && customUrl)) el.pause();
-    }, 1200);
-  }
-}
-
-function voice(t, { freq, dur, peak, type = 'sawtooth', cutoff = 1800, cutEnd, detune = 0, attack = 0.004, send = 0, q = 0.7 }) {
-  const osc = ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.value = freq;
-  osc.detune.value = detune;
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.Q.value = q;
-  filter.frequency.setValueAtTime(cutoff, t);
-  if (cutEnd) filter.frequency.exponentialRampToValueAtTime(cutEnd, t + dur);
-  const g = ctx.createGain();
-  env(g, t, peak, attack, dur);
-  osc.connect(filter).connect(g).connect(musicBus);
-  if (send) {
-    const s = ctx.createGain();
-    s.gain.value = send;
-    g.connect(s).connect(musicDelay);
-  }
-  osc.start(t);
-  osc.stop(t + attack + dur + 0.05);
-}
-
-function hit(t, { dur, peak, type = 'highpass', freq = 7000, q = 0.7 }) {
-  const src = ctx.createBufferSource();
-  src.buffer = noiseBuffer;
-  const f = ctx.createBiquadFilter();
-  f.type = type;
-  f.frequency.value = freq;
-  f.Q.value = q;
-  const g = ctx.createGain();
-  env(g, t, peak, 0.002, dur);
-  src.connect(f).connect(g).connect(musicBus);
-  src.start(t, Math.random() * 1.5);
-  src.stop(t + dur + 0.05);
-}
-
-function kick(t) {
-  const osc = ctx.createOscillator();
-  osc.frequency.setValueAtTime(130, t);
-  osc.frequency.exponentialRampToValueAtTime(42, t + 0.12);
-  const g = ctx.createGain();
-  env(g, t, 0.55, 0.002, 0.22);
-  osc.connect(g).connect(musicBus);
-  osc.start(t);
-  osc.stop(t + 0.3);
-}
-
-// Akkordfolge (8 Takte): Grundton relativ zu E und Akkordtöne (Halbtöne)
-const CHORDS = [
-  { root: 0, notes: [0, 3, 7, 11] }, // Em(maj7)
-  { root: 0, notes: [0, 3, 7, 11] },
-  { root: -4, notes: [0, 4, 7, 11] }, // Cmaj7
-  { root: 0, notes: [0, 3, 7, 10] }, // Em7
-  { root: 5, notes: [0, 3, 7, 10] }, // Am7
-  { root: 0, notes: [0, 3, 7, 11] },
-  { root: -5, notes: [0, 4, 7, 10] }, // B7
-  { root: -5, notes: [0, 4, 6, 10] }, // B7(b5)
-];
-// Bass in Achteln (Halbtöne über dem Grundton)
-const BASS = [0, 0, 3, 0, 5, 6, 7, 3];
-// Gitarren-Motiv (Sechzehntel-Position, Halbtöne über E4)
-const RIFF_A = [[0, 0], [3, 3], [6, 7], [8, 6], [10, 5], [12, 3], [14, -2]];
-const RIFF_B = [[0, 12], [2, 10], [4, 7], [7, 6], [8, 7], [11, 3], [12, 5], [14, 7]];
-const STABS = [0, 6, 10];
-
-function scheduleMusic() {
-  while (nextStepTime < ctx.currentTime + 0.25) {
-    playStep(step, nextStepTime);
-    nextStepTime += STEP;
-    step = (step + 1) % (16 * 16);
-  }
-}
-
-function playStep(n, t) {
-  const s = n % 16;
-  const bar = Math.floor(n / 16) % 16;
-  const half = bar >= 8 ? 1 : 0; // zweite Hälfte: mit Bläsern
-  const chord = CHORDS[bar % 8];
-  const E2 = 40;
-  const E4 = 64;
-  // Schlagzeug
-  if (s === 0 || s === 8 || (s === 10 && bar % 2 === 1)) kick(t);
-  if (s === 4 || s === 12) hit(t, { dur: 0.16, peak: 0.22, type: 'bandpass', freq: 1800, q: 0.6 });
-  if (s % 2 === 0) hit(t, { dur: s === 14 ? 0.18 : 0.045, peak: s % 4 === 2 ? 0.09 : 0.06, freq: 8000 });
-  if (bar % 8 === 7 && s >= 8 && s % 2 === 1) hit(t, { dur: 0.08, peak: 0.07 + s * 0.008, type: 'bandpass', freq: 2200 });
-  // Bass (Achtel)
-  if (s % 2 === 0) {
-    const note = E2 + chord.root + BASS[s / 2];
-    voice(t, { freq: midi(note), dur: STEP * 1.7, peak: 0.32, type: 'triangle', cutoff: 900 });
-    voice(t, { freq: midi(note), dur: STEP * 1.2, peak: 0.08, type: 'square', cutoff: 500, cutEnd: 180 });
-  }
-  // Surf-Gitarre (Takte 1, 2, 5, 6 jeder Hälfte; zweite Hälfte höheres Motiv)
-  if ([0, 1, 4, 5].includes(bar % 8)) {
-    const riff = half ? RIFF_B : RIFF_A;
-    for (const [pos, semi] of riff) {
-      if (pos !== s) continue;
-      const f = midi(E4 + chord.root + semi);
-      voice(t, { freq: f, dur: 0.22, peak: 0.07, cutoff: 3200, cutEnd: 900, detune: -6, send: 0.6 });
-      voice(t, { freq: f, dur: 0.22, peak: 0.05, type: 'square', cutoff: 2600, cutEnd: 700, detune: 7, send: 0.4 });
-    }
-  }
-  // Tremolo-Gitarre auf dem letzten Takt vor der Wiederholung
-  if (bar % 8 === 3 && s >= 8) {
-    voice(t, { freq: midi(E4 + 7), dur: 0.08, peak: 0.035, cutoff: 3000, send: 0.5 });
-  }
-  // Bläser-Stöße in der zweiten Hälfte
-  if (half && STABS.includes(s) && bar % 2 === 0) {
-    for (const semi of chord.notes) {
-      const f = midi(52 + chord.root + semi);
-      voice(t, { freq: f, dur: 0.16, peak: 0.045, cutoff: 2400, cutEnd: 800, attack: 0.015, detune: (semi % 2 ? 5 : -5) });
-    }
-  }
 }
