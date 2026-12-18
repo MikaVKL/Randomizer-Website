@@ -22,7 +22,7 @@ const ARM_X = 9.5, ARM_Y = 56;
 
 const PART = {
   leonmesh_15: 'hair', leonmesh_12: 'face', leonmesh_14: 'shirt', leonmesh_10: 'jacket',
-  leonmesh_09: 'trousers', leonmesh_13: 'gear', leonmesh_16: 'gear', leonmesh_11: null, // Hände: Standardhände
+  leonmesh_09: 'trousers', leonmesh_13: 'gear', leonmesh_16: 'strap', leonmesh_11: null, // Hände: Standardhände
 };
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const rotX = (p, cy, cz, a) => { const dy = p[1] - cy, dz = p[2] - cz, c = Math.cos(a), s = Math.sin(a); p[1] = cy + dy * c - dz * s; p[2] = cz + dy * s + dz * c; };
@@ -37,10 +37,12 @@ function legPose(p) {
 }
 
 const out = {}; // name -> [floats]
+const outUv = {}; // name -> [floats] (UVs wie im OBJ, v nach oben)
 for (const mesh of obj.children) {
   const part = PART[mesh.name];
   if (!part) continue;
   const pos = mesh.geometry.attributes.position;
+  const uv = mesh.geometry.attributes.uv;
   const v = (i) => [pos.getX(i), pos.getZ(i), -pos.getY(i)]; // Z oben -> Y oben, Blick nach +z
   for (let i = 0; i < pos.count; i += 3) {
     const tri = [v(i), v(i + 1), v(i + 2)];
@@ -50,6 +52,8 @@ for (const mesh of obj.children) {
     const group = head ? 'head' : cy < SPLIT ? 'legs' : 'body';
     const key = `${group}_${part}`;
     (out[key] ??= []);
+    (outUv[key] ??= []);
+    for (let k = 0; k < 3; k++) outUv[key].push(uv ? uv.getX(i + k) : 0, uv ? uv.getY(i + k) : 0);
     for (const p of tri) {
       if (group !== 'head') legPose(p);
       const x = p[0] * S * (head ? 1 : XS);
@@ -74,16 +78,18 @@ const stats = {};
 for (const [name, arr] of Object.entries(out)) {
   let g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(outUv[name], 2));
   g = mergeVertices(g, 1e-4);
   g.computeVertexNormals();
-  const p = g.attributes.position.array, n = g.attributes.normal.array, idx = Uint32Array.from(g.index.array);
+  const p = g.attributes.position.array, n = g.attributes.normal.array, t = g.attributes.uv.array, idx = Uint32Array.from(g.index.array);
   g.computeBoundingBox();
   const bb = g.boundingBox;
   json.accessors.push({ bufferView: addView(new Float32Array(p), 34962), componentType: 5126, count: p.length / 3, type: 'VEC3', min: bb.min.toArray(), max: bb.max.toArray() });
   json.accessors.push({ bufferView: addView(new Float32Array(n), 34962), componentType: 5126, count: n.length / 3, type: 'VEC3' });
+  json.accessors.push({ bufferView: addView(new Float32Array(t), 34962), componentType: 5126, count: t.length / 2, type: 'VEC2' });
   json.accessors.push({ bufferView: addView(idx, 34963), componentType: 5125, count: idx.length, type: 'SCALAR' });
   const a = json.accessors.length;
-  json.meshes.push({ name, primitives: [{ attributes: { POSITION: a - 3, NORMAL: a - 2 }, indices: a - 1 }] });
+  json.meshes.push({ name, primitives: [{ attributes: { POSITION: a - 4, NORMAL: a - 3, TEXCOORD_0: a - 2 }, indices: a - 1 }] });
   json.nodes.push({ name, mesh: json.meshes.length - 1 });
   json.scenes[0].nodes.push(json.nodes.length - 1);
   stats[name] = { tris: idx.length / 3, y: [bb.min.y.toFixed(3), bb.max.y.toFixed(3)], z: [bb.min.z.toFixed(3), bb.max.z.toFixed(3)], x: [bb.min.x.toFixed(3), bb.max.x.toFixed(3)] };

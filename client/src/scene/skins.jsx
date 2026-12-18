@@ -40,7 +40,7 @@ export const SKINS = [
     id: 'importfigur',
     name: 'Import-Figur',
     style: 'Eigenes 3D-Modell',
-    description: 'Hochgeladenes Modell (OBJ). Arme und Hände bewegen sich wie bei den anderen Figuren.',
+    description: 'Hochgeladenes Modell (OBJ) mit seinen Texturen. Arme und Hände bewegen sich wie bei den anderen Figuren.',
     model: '/models/import-figur.glb', // Kopf, Körper und Beine kommen aus der Datei
   },
 ];
@@ -337,20 +337,32 @@ export function makeSkinMats(id) {
     };
   }
   if (id === 'importfigur') {
-    // Das Modell kam ohne Texturen: schlichte Farben je Teil
-    const m = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
-    const jacket = m('#4a4038');
-    const trousers = m('#2e3442');
+    // Texturen aus dem hochgeladenen Modell (client/public/models/importfigur/)
+    const tex = (name) => {
+      const t = new THREE.TextureLoader().load(`/models/importfigur/${name}.webp`);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 4;
+      return t;
+    };
+    const m = (extra) => new THREE.MeshStandardMaterial({ roughness: 0.8, ...extra });
+    const sleeve = m({ color: '#272524' }); // animierte Arme: Grundfarbe der Jackentextur
+    const trousers = m({ color: '#2e3442', roughness: 0.9 }); // zur Hose kam keine Textur mit
     return {
-      jacket,
-      sleeveLower: jacket,
-      shirt: m('#2a2c30'),
-      skin: m('#d9a77f', { roughness: 0.65 }),
+      jacket: sleeve,
+      sleeveLower: sleeve,
+      shirt: m({ color: '#24211e', roughness: 0.6 }), // Handschuh-Bündchen
+      palm: m({ color: '#24211e', roughness: 0.6 }),
+      skin: m({ color: '#b48c74', roughness: 0.65 }),
       trousers,
       shin: trousers,
-      shoe: m('#3a2a1e', { roughness: 0.6 }),
-      gear: m('#3a2a1e', { roughness: 0.6 }),
-      hair: m('#6b4a2e', { roughness: 0.9 }),
+      shoe: trousers,
+      // Teile aus der Modelldatei
+      body_jacket: m({ map: tex('jacket') }),
+      body_shirt: m({ map: tex('shirt') }),
+      gear: m({ map: tex('gear'), roughness: 0.6 }),
+      strap: m({ map: tex('strap'), roughness: 0.6 }),
+      face: m({ map: tex('face'), roughness: 0.65 }),
+      hair: m({ map: tex('hair'), side: THREE.DoubleSide, roughness: 0.9 }), // ohne Alpha: sonst fast unsichtbar
     };
   }
   return {};
@@ -359,7 +371,7 @@ export function makeSkinMats(id) {
 // --- Figuren aus einer Modelldatei (client/public/models/*.glb) -------------------
 // Die Datei enthält Teile mit Namen "<gruppe>_<material>", z. B. head_hair oder legs_trousers.
 // Gruppe: head (folgt dem Blick, Ursprung = Kopfmitte), body (dreht sich mit), legs (fest).
-// Material: Name eines Eintrags aus makeSkinMats (face = Haut).
+// Material: Eintrag "<gruppe>_<teil>" oder "<teil>" aus makeSkinMats (ohne face-Eintrag = Haut).
 export const modelOf = (id) => SKINS.find((s) => s.id === id)?.model ?? null;
 SKINS.forEach((s) => s.model && useGLTF.preload(s.model));
 
@@ -371,7 +383,9 @@ function ModelParts({ url, group, mats }) {
         .filter((n) => n.isMesh && n.name.startsWith(`${group}_`))
         .map((n) => {
           const key = n.name.slice(group.length + 1);
-          return <mesh key={n.name} geometry={n.geometry} material={mats[key === 'face' ? 'skin' : key] ?? mats.jacket} castShadow />;
+          // Material: erst "<gruppe>_<teil>", dann "<teil>", dann Jacke
+          const material = mats[n.name] ?? mats[key] ?? (key === 'face' ? mats.skin : mats.jacket);
+          return <mesh key={n.name} geometry={n.geometry} material={material} castShadow />;
         })}
     </group>
   );
