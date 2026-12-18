@@ -809,18 +809,3 @@ function playStep(n, t) {
     }
   }
 }
-
-/** Kurzer Satz mit der Sprachausgabe des Browsers (tief, laut). */
-export function say(text, { pitch = 0.3, rate = 0.95 } = {}) {
-  if (typeof speechSynthesis === 'undefined' || volume <= 0) return;
-  try {
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'de-DE';
-    u.pitch = pitch;
-    u.rate = rate;
-    u.volume = Math.min(1, volume * 1.4);
-    speechSynthesis.speak(u);
-  } catch {
-    // ohne Sprachausgabe eben ohne Text
-  }
-}

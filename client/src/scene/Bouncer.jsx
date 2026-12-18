@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { SEAT_RADIUS, polar } from '../layout.js';
 import { fx, shake } from '../fx.js';
-import { say, sfx } from '../sound.js';
+import { sfx } from '../sound.js';
 
 // Gag nach der Abstimmung: Ein Casino-Türsteher (eigene Figur) bricht durch die Wand,
 // schnappt sich den erwischten Impostor und legt ihn per Suplex auf den Boden.
@@ -29,16 +29,22 @@ const ss = (a, b, v) => {
 const lerp = (a, b, t) => a + (b - a) * t;
 
 // --- Pose des Opfers im Sitz-Koordinatensystem (z zeigt zum Tisch, −z nach hinten) ----
-const C = new THREE.Vector3(0, 1.25, -0.72); // Brust des Türstehers
-const O1 = new THREE.Vector3(0, 0.5, -0.42); // angehoben
+// Der Türsteher steht 0,72 hinter dem Sitz; seine Hüfte (Drehpunkt des Oberkörpers) ist C.
+const C = new THREE.Vector3(0, 0.95 * 1.3, -0.72);
+// Angehoben: Rücken an seiner Brust, Kopf über seinem Kopf (sonst fliegt man durch ihn hindurch)
+const O1 = new THREE.Vector3(0, 0.9, -0.22);
 const TH1 = -0.15;
-const TH_END = -2.9;
+const ARCH = -2.7; // so weit kippt der Türsteher nach hinten (Brücke) – das Opfer klebt an ihm
+const TH_END = TH1 + ARCH;
 const HEAD = new THREE.Vector3(0, 1.55, 0.05);
 const tv = new THREE.Vector3();
 const tq = new THREE.Quaternion();
 const X = new THREE.Vector3(1, 0, 0);
+// In der Brücke schiebt er die Hüfte nach vorn und runter – das Opfer wandert mit
+const BRIDGE = new THREE.Vector3(0, -0.12 * 1.3, 0.1 * 1.3);
 function arcPos(th, out) {
-  out.copy(O1).sub(C).applyAxisAngle(X, th - TH1).add(C);
+  const a = th - TH1;
+  out.copy(O1).sub(C).applyAxisAngle(X, a).add(C).addScaledVector(BRIDGE, Math.min(1, Math.max(0, a / ARCH)));
   return out;
 }
 // Höhenkorrektur, damit der Kopf am Ende des Bogens knapp über dem Boden ist
@@ -47,8 +53,17 @@ const END_CORR = (() => {
   const head = HEAD.clone().applyAxisAngle(X, TH_END).add(p);
   return 0.12 - head.y;
 })();
-const LIE_POS = new THREE.Vector3(0, 0.2, -0.35);
+// liegt danach hinter dem Türsteher (nicht in seinen Beinen)
+const LIE_POS = new THREE.Vector3(0, 0.2, -1.2);
 const LIE_TH = -Math.PI / 2;
+
+/** Wie weit ist der Türsteher nach hinten gekippt? Gleiche Kurve für ihn und das Opfer. */
+export function suplexArch(t) {
+  if (t < BOUNCER.arc[0]) return 0;
+  if (t < BOUNCER.slam) return ARCH * ss(BOUNCER.arc[0], BOUNCER.arc[1], t) ** 1.3;
+  // nach dem Aufprall richtet er sich wieder auf
+  return ARCH * (1 - ss(BOUNCER.slam + 0.15, BOUNCER.slam + 0.75, t));
+}
 
 /**
  * Wo ist das Opfer gerade? Schreibt Position und Drehung (um x) in group.
@@ -67,10 +82,10 @@ export function suplexPose(t, group) {
     tv.x += Math.sin(t * 40) * 0.02 * k; // zappeln
     th = TH1 * k;
   } else if (t < BOUNCER.slam) {
-    const k = ss(BOUNCER.arc[0], BOUNCER.arc[1], t) ** 1.3;
-    th = lerp(TH1, TH_END, k);
+    th = TH1 + suplexArch(t);
     arcPos(th, tv);
-    tv.y += END_CORR * k;
+    // erst gegen Ende ein Stück runter, damit der Kopf am Boden ankommt
+    tv.y += END_CORR * ss(BOUNCER.arc[0], BOUNCER.arc[1], t) ** 3;
   } else if (t < BOUNCER.lie[0]) {
     // nach dem Aufprall auf den Rücken kippen
     const k = ss(BOUNCER.slam + 0.05, BOUNCER.lie[0], t);
@@ -280,7 +295,7 @@ function Limb({ limbRef, length, radius, material, children, position }) {
   );
 }
 
-function BouncerFigure({ start, from, to, wallPoint, faceYaw }) {
+function BouncerFigure({ start, from, to, side, wallPoint, faceYaw }) {
   const mats = useBouncerMats();
   const root = useRef();
   const torso = useRef();
@@ -310,11 +325,15 @@ function BouncerFigure({ start, from, to, wallPoint, faceYaw }) {
       yaw = lerp(yawIn, faceYaw, ss(BOUNCER.walkIn[1] - 0.2, BOUNCER.grab[0] + 0.1, t));
     } else {
       const k = clamp01((t - BOUNCER.walkOut[0]) / (BOUNCER.walkOut[1] - BOUNCER.walkOut[0]));
-      // umdrehen und durchs Loch wieder raus
-      yaw = faceYaw + (yawIn + Math.PI - faceYaw) * ss(0, 0.15, k);
-      tv.lerpVectors(to, wallPoint, ss(0.1, 1, k));
+      // erst seitlich am Liegenden vorbei, dann durchs Loch wieder raus
+      const k1 = ss(0.05, 0.4, k);
+      const k2 = ss(0.4, 1, k);
+      tv.lerpVectors(to, side, k1);
+      tv.lerp(wallPoint, k2);
       r.position.copy(tv);
-      walking = k > 0.1 ? 1 : 0;
+      const head = k < 0.4 ? Math.atan2(side.x - to.x, side.z - to.z) : Math.atan2(wallPoint.x - side.x, wallPoint.z - side.z);
+      yaw = faceYaw + Math.atan2(Math.sin(head - faceYaw), Math.cos(head - faceYaw)) * ss(0, 0.12, k);
+      walking = k > 0.05 ? 1 : 0;
     }
     r.rotation.y = yaw;
     const step = Math.sin(t * 11) * walking;
@@ -332,11 +351,12 @@ function BouncerFigure({ start, from, to, wallPoint, faceYaw }) {
       armX = -0.2;
       armZ = lerp(0.25, 1.3, ss(0.2, 0.6, t));
     } else if (t >= BOUNCER.grab[0] && t < BOUNCER.slam + 0.6) {
-      // Zupacken und Suplex
-      armX = -1.45;
-      armZ = 0.35;
-      arch = -1.25 * ss(BOUNCER.arc[0], BOUNCER.arc[1], t) * (1 - ss(BOUNCER.slam + 0.1, BOUNCER.slam + 0.6, t));
-      headX = arch * 0.3;
+      // Zupacken (Arme um die Hüfte) und Suplex: Oberkörper kippt genau wie das Opfer
+      const reach = ss(BOUNCER.grab[0] - 0.3, BOUNCER.grab[0] + 0.2, t);
+      armX = lerp(-0.3, -0.85, reach);
+      armZ = lerp(0.25, -0.22, reach);
+      arch = suplexArch(t);
+      headX = Math.max(-0.5, arch * 0.2);
     } else if (t >= BOUNCER.slam + 0.6 && t < BOUNCER.walkOut[0]) {
       // Siegerpose: Arme hoch, Bizeps
       const k = ss(BOUNCER.slam + 0.6, BOUNCER.slam + 1.0, t);
@@ -345,6 +365,11 @@ function BouncerFigure({ start, from, to, wallPoint, faceYaw }) {
       headX = -0.2 * k;
     }
     torso.current.rotation.x = arch;
+    // In der Brücke geht die Hüfte etwas nach vorn und runter (Knie beugen)
+    const bridge = clamp01(-arch / -ARCH);
+    torso.current.position.set(0, 0.95 + (BRIDGE.y / 1.3) * bridge, (BRIDGE.z / 1.3) * bridge);
+    legL.current.rotation.x += 0.25 * bridge;
+    legR.current.rotation.x += 0.25 * bridge;
     head.current.rotation.x = headX;
     armL.current.rotation.set(armX, 0, armZ);
     armR.current.rotation.set(armX, 0, -armZ);
@@ -470,8 +495,13 @@ export default function Bouncer({ start, victimId, angle }) {
   const to = useMemo(() => seat.clone().addScaledVector(outward, 0.72), [seat, outward]);
   const from = useMemo(() => point.clone().addScaledVector(normal, 0.6), [point, normal]);
   const wallPoint = useMemo(() => point.clone().addScaledVector(normal, -0.4), [point, normal]);
+  // Umweg beim Rausgehen: seitlich neben dem Liegenden
+  const side = useMemo(
+    () => to.clone().add(new THREE.Vector3(Math.cos(angle), 0, -Math.sin(angle)).multiplyScalar(0.9)).addScaledVector(outward, 0.6),
+    [to, angle, outward],
+  );
   // Staub dort, wo der Kopf aufschlägt (hinter dem Türsteher)
-  const dustAt = useMemo(() => seat.clone().addScaledVector(outward, 1.7), [seat, outward]);
+  const dustAt = useMemo(() => seat.clone().addScaledVector(outward, 1.6), [seat, outward]);
 
   useEffect(() => {
     fx.suplex = { id: victimId, start };
@@ -487,8 +517,6 @@ export default function Bouncer({ start, victimId, angle }) {
             sfx.wallCrash();
             shake(0.12, 700);
           }),
-          at(0.35, () => say('Sicherheitsdienst!')),
-          at(BOUNCER.grab[0], () => say('Hab dich!', { pitch: 0.2 })),
           at(BOUNCER.slam, () => {
             sfx.slam();
             shake(0.16, 550);
@@ -505,7 +533,7 @@ export default function Bouncer({ start, victimId, angle }) {
   return (
     <group>
       <WallHole point={point} normal={normal} start={start} />
-      <BouncerFigure start={start} from={from} to={to} wallPoint={wallPoint} faceYaw={Math.atan2(-outward.x, -outward.z)} />
+      <BouncerFigure start={start} from={from} to={to} side={side} wallPoint={wallPoint} faceYaw={Math.atan2(-outward.x, -outward.z)} />
       <SlamDust at={start + BOUNCER.slam * 1000} position={dustAt} />
     </group>
   );
