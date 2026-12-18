@@ -346,20 +346,6 @@ export const sfx = {
     tone({ at: sec, dur: 0.5, peak: 0.4, freq: 120, freqEnd: 50 });
     noise({ at: sec, dur: 0.4, peak: 0.25, type: 'highpass', freq: 3000 });
   },
-  /** Ziegelstein fliegt heran und knallt gegen den Bildschirm */
-  brick() {
-    if (!ready()) return;
-    // Heranfliegen: Rauschen, das lauter und höher wird
-    noise({ dur: 0.55, peak: 0.35, attack: 0.5, type: 'bandpass', freq: 300, freqEnd: 2200, q: 0.7 });
-    // Aufprall: dumpfer Schlag
-    tone({ at: 0.55, dur: 0.5, peak: 0.9, attack: 0.002, freq: 95, freqEnd: 35 });
-    noise({ at: 0.55, dur: 0.25, peak: 0.7, type: 'lowpass', freq: 900, freqEnd: 120 });
-    // Glas springt
-    noise({ at: 0.56, dur: 0.08, peak: 0.5, type: 'highpass', freq: 3500 });
-    for (let i = 0; i < 18; i++) {
-      tone({ at: 0.58 + Math.random() * 0.5, dur: 0.06 + Math.random() * 0.1, peak: 0.05, type: 'triangle', freq: 2500 + Math.random() * 4500 });
-    }
-  },
   /** Chip wird mit dem Finger geschnippt */
   flick() {
     if (!ready()) return;

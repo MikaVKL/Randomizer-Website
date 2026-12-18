@@ -213,7 +213,6 @@ Die Automaten an den Wänden laufen mit denselben Chips wie beim Poker (oben lin
 - Beim Poker läuft Hintergrundmusik in Schleife (`client/public/music/poker.mp3`, im Ton-Menü abschaltbar).
 - Im Ton-Menü kann jeder **eigene Musik** von seinem Gerät wählen. Die Datei bleibt im eigenen Browser, wird nicht hochgeladen und läuft nur bei einem selbst.
 - Ein Zeitlimit pro Zug (30 s) kann der Host in den Poker-Einstellungen einschalten; standardmäßig wartet der Tisch.
-- Wer All-in geht und alles verliert, bekommt einen Ziegelstein an den Bildschirm geworfen (zum Ausprobieren: `/ziegel` in der Befehlszeile).
 
 ## Karten anpassen (Buffs & Debuffs)
 
