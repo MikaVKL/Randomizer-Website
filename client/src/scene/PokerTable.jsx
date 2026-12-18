@@ -89,6 +89,8 @@ function PokerCard({
 }) {
   const group = useRef();
   const flipper = useRef();
+  const faceMesh = useRef();
+  const backMesh = useRef();
   const flip = useRef(faceUp ? 0 : Math.PI);
   const hold = useRef(0);
   const peekAmt = useRef(0);
@@ -152,6 +154,16 @@ function PokerCard({
     }
     g.position.copy(tmpV);
     g.quaternion.copy(tmpQ);
+    // In der Hand (auch schon beim Hochheben): feste Reihenfolge, über allem anderen gezeichnet.
+    // Sonst schneiden sich die beiden Karten unterwegs und flackern ineinander.
+    const inHand = h > 0.01;
+    if (front.depthTest === inHand) {
+      front.depthTest = !inHand;
+      back.depthTest = !inHand;
+      const order = inHand ? 100 + heldIndex * 2 : 0;
+      faceMesh.current.renderOrder = order + (inHand ? 1 : 0);
+      backMesh.current.renderOrder = order;
+    }
     g.scale.setScalar(sc * (1 - h) + h * 0.78);
     // in der Hand etwas aufhellen (sonst im Schatten des eigenen Kopfes)
     front.emissiveIntensity = h * 0.55;
@@ -189,8 +201,8 @@ function PokerCard({
   return (
     <group ref={group} visible={false}>
       <group ref={flipper}>
-        <mesh rotation-x={-Math.PI / 2} geometry={getCardGeo()} material={front} castShadow {...events} />
-        <mesh rotation-x={Math.PI / 2} position-y={-0.0015} geometry={getCardGeo()} material={back} {...events} />
+        <mesh ref={faceMesh} rotation-x={-Math.PI / 2} geometry={getCardGeo()} material={front} castShadow {...events} />
+        <mesh ref={backMesh} rotation-x={Math.PI / 2} position-y={-0.0015} geometry={getCardGeo()} material={back} {...events} />
       </group>
     </group>
   );

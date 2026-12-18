@@ -231,6 +231,7 @@ export default function Scene({
           color={room?.settings.packColor ?? 'blue'}
           deckName={room?.decks?.find((d) => d.id === room.settings.deck)?.name ?? ''}
           hue={room?.hue ?? 0}
+          kind={pokerMode ? 'poker' : 'impostor'}
         />
         <Wheel active={!!wheelMode} entries={room?.wheel.entries ?? []} spin={wheelMode ? room.wheel.spin : null} />
 

@@ -62,7 +62,8 @@ function silver(g, x0, y0, x1, y1) {
 }
 
 /** Vorderseite des Packs (Silberfolie mit farbigem Mittelteil). */
-function makeArt(color, deckName) {
+function makeArt(color, deckName, kind = 'impostor') {
+  const poker = kind === 'poker';
   const [dark, main, light] = PALETTES[color] ?? PALETTES.blue;
   const W = 1024;
   const H = Math.round((W * PACK_D) / PACK_W);
@@ -85,7 +86,9 @@ function makeArt(color, deckName) {
   g.fillStyle = 'rgba(70, 78, 92, 0.7)';
   g.font = '600 15px Arial, sans-serif';
   g.textAlign = 'center';
-  const fine = '✦ IMPOSTOR TABLE ✦ SAMMELEDITION ✦ GEHEIME ROLLEN ✦ 50 KARTEN ✦';
+  const fine = poker
+    ? "✦ IMPOSTOR TABLE ✦ POKER NIGHT ✦ TEXAS HOLD'EM ✦ 52 KARTEN ✦"
+    : '✦ IMPOSTOR TABLE ✦ SAMMELEDITION ✦ GEHEIME ROLLEN ✦ 50 KARTEN ✦';
   g.fillText(fine, W / 2, 22);
   g.fillText(fine, W / 2, H - 10);
 
@@ -141,9 +144,17 @@ function makeArt(color, deckName) {
         g.lineTo(54, -135 + k * 22 + 40);
         g.stroke();
       }
-      star(g, 0, -135, 22, 7, 4);
       g.fillStyle = 'rgba(255,255,255,0.85)';
-      g.fill();
+      if (poker) {
+        // Pokerpack: Farben statt Stern
+        g.font = '900 64px Arial, sans-serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(['♠', '♥', '♣'][i], 0, -135);
+      } else {
+        star(g, 0, -135, 22, 7, 4);
+        g.fill();
+      }
       g.restore();
     }
   };
@@ -173,15 +184,16 @@ function makeArt(color, deckName) {
   g.lineJoin = 'round';
   g.lineWidth = 16;
   g.strokeStyle = dark;
-  g.strokeText('IMPOSTOR', W / 2, H * 0.47);
+  const titleText = poker ? 'POKER' : 'IMPOSTOR';
+  g.strokeText(titleText, W / 2, H * 0.47);
   const title = g.createLinearGradient(0, H * 0.38, 0, H * 0.56);
   title.addColorStop(0, '#ffffff');
   title.addColorStop(1, light);
   g.fillStyle = title;
-  g.fillText('IMPOSTOR', W / 2, H * 0.47);
+  g.fillText(titleText, W / 2, H * 0.47);
 
   // Banner mit Kartenset
-  const name = String(deckName || 'Booster').toUpperCase().slice(0, 26);
+  const name = (poker ? "TEXAS HOLD'EM" : String(deckName || 'Booster').toUpperCase()).slice(0, 26);
   g.font = '700 30px Arial, sans-serif';
   const bw = Math.max(300, g.measureText(`BOOSTER · ${name}`).width + 60);
   g.fillStyle = 'rgba(10, 12, 30, 0.78)';
@@ -206,9 +218,9 @@ function makeArt(color, deckName) {
   g.fill();
   g.fillStyle = '#5a3a00';
   g.font = '900 34px Arial, sans-serif';
-  g.fillText('?', 0, -12);
+  g.fillText(poker ? '♠' : '?', 0, -12);
   g.font = '800 17px Arial, sans-serif';
-  g.fillText('GEHEIM', 0, 16);
+  g.fillText(poker ? 'ALL-IN' : 'GEHEIM', 0, 16);
   g.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -278,9 +290,9 @@ const cardEdge = new THREE.MeshStandardMaterial({ color: '#f1ece2', roughness: 0
 const cardGeo = new THREE.BoxGeometry(CARD_W, 0.004, CARD_H);
 const POP_CARDS = [-0.28, -0.14, 0, 0.14, 0.28];
 
-export default function BoosterPack({ phase, packRound, round, isHost, color = 'blue', deckName = '', hue = 0 }) {
+export default function BoosterPack({ phase, packRound, round, isHost, color = 'blue', deckName = '', hue = 0, kind = 'impostor' }) {
   const camera = useThree((s) => s.camera);
-  const art = useMemo(() => makeArt(color, deckName), [color, deckName]);
+  const art = useMemo(() => makeArt(color, deckName, kind), [color, deckName, kind]);
   useEffect(() => () => art.dispose(), [art]);
   const artMats = useMemo(() => {
     const top = new THREE.MeshStandardMaterial({ map: art, metalness: 0.12, roughness: 0.34 });
