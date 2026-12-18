@@ -21,7 +21,7 @@ const MAX_WEIGHT = 10; // Chance je Impostor-Anzahl: 0 (nie) bis 10
 const EMPTY_ROOM_TTL_MS = 15 * 60_000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 // Geheime Figuren (müssen zu client/src/scene/skins.jsx passen)
-const SKINS = new Set(['kapitaen', 'hawaii', 'agent', 'blechmann', 'importfigur']);
+const SKINS = new Set(['kapitaen', 'hawaii', 'agent', 'blechmann', 'importfigur', 'banane', 'arbeiter']);
 // Eigenes Gesicht: kleines Bild (wird im Browser verkleinert), nur im Arbeitsspeicher
 const MAX_FACE_BYTES = 200 * 1024;
 const FACE_DATA_URL = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/;
@@ -1250,6 +1250,15 @@ io.on('connection', (socket) => {
     for (const t of ctx.targets) t.charredUntil = Date.now() + SMITE_MS;
     fxEvent(ctx.room, 'smite', ctx.targets.map((t) => t.id));
     broadcast(ctx.room);
+    ctx.reply({ ok: true });
+  });
+
+  // Reh rammt die Person vom Stuhl (reine Animation, ändert nichts am Spiel)
+  socket.on('fx:deer', (payload, ack) => {
+    const ctx = hostTargets(payload, ack);
+    if (!ctx) return;
+    fxEvent(ctx.room, 'deer', ctx.targets.slice(0, 3).map((t) => t.id));
+    broadcast(ctx.room); // damit die Plätze neu zeichnen und das Reh einsetzen
     ctx.reply({ ok: true });
   });
 

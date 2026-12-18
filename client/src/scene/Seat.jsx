@@ -11,6 +11,7 @@ import { BAR_TIMING, KICK_SECONDS, drunkStrength, fx, fxTime, gripAmount, holeOp
 import { Smoke } from './Wheel.jsx';
 import { socket } from '../socket.js';
 import { suplexPose } from './Bouncer.jsx';
+import Deer, { DEER, deerKnock, deerSide } from './Deer.jsx';
 import { sfx } from '../sound.js';
 import { CLAP_TIMES, EMOTE_BY_TYPE, SLAM_HIT, activeEmote, onEmote } from '../emotes.js';
 
@@ -407,6 +408,9 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
   const bonkUntil = useMemo(() => untilFromMs(player.bonkMs ?? 0), [player.bonkMs]);
   const bump = useRef();
   const drinkAt = fxTime('drink', player.id);
+  // Reh-Befehl: Ablauf ab dem Befehl, Treffer nach DEER.hit Sekunden
+  const deerAt = fxTime('deer', player.id);
+  const deerFrom = deerSide(player.id);
   const charredUntil = useMemo(() => untilFromMs(player.charredMs ?? 0), [player.charredMs]);
   const drunkUntil = useMemo(() => untilFromMs(player.drunkMs ?? 0), [player.drunkMs]);
   const [charred, setCharred] = useState(false);
@@ -559,6 +563,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     if (grab.current) {
       const sp = fx.suplex;
       suplexPose(sp && sp.id === player.id ? (now - sp.start) / 1000 : -1, grab.current);
+      deerKnock((now - deerAt) / 1000, deerFrom, grab.current);
     }
     const drinkRaw = (now - drinkAt) / 1000;
     const drinking = drinkRaw >= 0 && drinkRaw < DRINK_SECONDS;
@@ -819,6 +824,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       {/* Blitz und Rauchwolke (Größe ändern, Plätze tauschen) */}
       {Number.isFinite(smiteAt) && <Bolt start={smiteAt} bottom={HEAD_Y * (SIZE_SCALE[player.size] ?? 1) + 0.15} />}
       <Smoke trigger={poofAt} y={0.9} size={1.3} />
+      {Number.isFinite(deerAt) && <Deer key={deerAt} start={deerAt} side={deerFrom} />}
       {/* Shots auf dem Tisch: wer einen hat, kann ihn anklicken und trinken */}
       {Array.from({ length: player.kicked ? 0 : player.shots ?? 0 }, (_, i) => (
         <ShotGlass key={i} position={SHOT_POS(i).toArray()} onClick={isMe ? drink : undefined} />
@@ -849,8 +855,9 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         <boxGeometry args={[0.38, 0.52, 0.03]} />
       </mesh>
 
-      {/* Alles außer dem Stuhl: kann vom Türsteher gepackt werden */}
+      {/* Alles außer dem Stuhl: kann vom Türsteher gepackt (oder vom Reh umgerannt) werden */}
       <group ref={grab}>
+      {Number.isFinite(deerAt) && <DizzyStars hitAt={deerAt + DEER.hit * 1000} y={HEAD_Y + 0.24} />}
       {/* Monokel mit Kettchen (Position pro Frame: in der Hand, dann vor dem Auge) */}
       <group ref={monocle} visible={false}>
         <mesh position={[0, 0, 0]} material={mats.brass}>

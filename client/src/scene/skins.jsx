@@ -43,6 +43,23 @@ export const SKINS = [
     description: 'Hochgeladenes Modell (OBJ) mit seinen Texturen. Arme und Hände bewegen sich wie bei den anderen Figuren.',
     model: '/models/import-figur.glb', // Kopf, Körper und Beine kommen aus der Datei
   },
+  {
+    id: 'banane',
+    name: 'Coole Banane',
+    style: 'Eigenes 3D-Modell',
+    description: 'Eine Banane mit Sonnenbrille. Sitzt erstaunlich lässig am Tisch.',
+    model: '/models/banane.glb',
+    ownMaterials: true, // Farben und Texturen aus der Modelldatei
+    shift: [0, 0, 0.1], // dicker Bananenrücken: etwas nach vorne, weg von der Lehne
+  },
+  {
+    id: 'arbeiter',
+    name: 'Bauarbeiter',
+    style: 'Eigenes 3D-Modell',
+    description: 'Helm, Warnweste und Schnurrbart. Macht gerade Pause.',
+    model: '/models/arbeiter.glb',
+    ownMaterials: true,
+  },
 ];
 
 export const SKIN_IDS = SKINS.map((s) => s.id);
@@ -365,6 +382,17 @@ export function makeSkinMats(id) {
       hair: m({ map: tex('hair'), side: THREE.DoubleSide, roughness: 0.9 }), // ohne Alpha: sonst fast unsichtbar
     };
   }
+  if (id === 'banane') {
+    // nur für die animierten Arme und Hände; der Rest kommt aus der Datei
+    const yellow = new THREE.MeshStandardMaterial({ color: '#e8c234', roughness: 0.55 });
+    const glove = new THREE.MeshStandardMaterial({ color: '#d9d2bf', roughness: 0.7 });
+    return { jacket: yellow, sleeveLower: yellow, shirt: yellow, skin: glove, palm: glove, trousers: yellow, shin: yellow, shoe: yellow };
+  }
+  if (id === 'arbeiter') {
+    const m = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
+    const skin = m('#c99a78');
+    return { jacket: m('#9a8a74'), sleeveLower: skin, shirt: skin, skin, trousers: m('#5b4a36'), shin: m('#5b4a36'), shoe: m('#222222') };
+  }
   return {};
 }
 
@@ -375,16 +403,22 @@ export function makeSkinMats(id) {
 export const modelOf = (id) => SKINS.find((s) => s.id === id)?.model ?? null;
 SKINS.forEach((s) => s.model && useGLTF.preload(s.model));
 
-function ModelParts({ url, group, mats }) {
+const doubleSided = new WeakSet();
+function ModelParts({ url, group, mats, own, shift }) {
   const { nodes } = useGLTF(url);
   return (
-    <group>
+    <group position={shift}>
       {Object.values(nodes)
         .filter((n) => n.isMesh && n.name.startsWith(`${group}_`))
         .map((n) => {
           const key = n.name.slice(group.length + 1);
           // Material: erst "<gruppe>_<teil>", dann "<teil>", dann Jacke
-          const material = mats[n.name] ?? mats[key] ?? (key === 'face' ? mats.skin : mats.jacket);
+          const material = own ? n.material : mats[n.name] ?? mats[key] ?? (key === 'face' ? mats.skin : mats.jacket);
+          // Wo die Original-Arme abgeschnitten wurden, sieht man sonst durch die Kante hindurch
+          if (!doubleSided.has(material)) {
+            material.side = THREE.DoubleSide;
+            doubleSided.add(material);
+          }
           return <mesh key={n.name} geometry={n.geometry} material={material} castShadow />;
         })}
     </group>
@@ -394,10 +428,11 @@ function ModelParts({ url, group, mats }) {
 /** Teil einer Modell-Figur; lädt die Datei im Hintergrund (bis dahin unsichtbar). */
 export function ModelSkinPart({ id, group, mats }) {
   const url = modelOf(id);
+  const skin = SKINS.find((s) => s.id === id);
   if (!url) return null;
   return (
     <Suspense fallback={null}>
-      <ModelParts url={url} group={group} mats={mats} />
+      <ModelParts url={url} group={group} mats={mats} own={!!skin?.ownMaterials} shift={skin?.shift} />
     </Suspense>
   );
 }
@@ -588,10 +623,10 @@ export function SkinBody({ id, mats }) {
     return (
       <group>
         <ModelSkinPart id={id} group="body" mats={mats} />
-        {/* Schultern: decken den Übergang zu den animierten Armen ab */}
+        {/* Schultern: decken die Schnittkante zu den animierten Armen ab */}
         {[-1, 1].map((side) => (
-          <mesh key={side} position={[side * 0.2, 1.25, 0.05]} material={mats.jacket}>
-            <sphereGeometry args={[0.075, 12, 10]} />
+          <mesh key={side} position={[side * 0.2, 1.25, 0.04]} scale={[1, 1.1, 1.15]} material={mats.jacket}>
+            <sphereGeometry args={[0.088, 14, 12]} />
           </mesh>
         ))}
       </group>

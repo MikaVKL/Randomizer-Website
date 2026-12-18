@@ -438,6 +438,34 @@ export const sfx = {
       tone({ at: 0.45 + i * 0.32, dur: 0.06, peak: 0.05, type: 'sine', freq: 3400, freqEnd: 2700 });
     }
   },
+  /** Reh schnaubt (kurzer, rauer Luftstoß) */
+  snort() {
+    if (!ready()) return;
+    noise({ dur: 0.28, peak: 0.35, attack: 0.01, type: 'bandpass', freq: 700, freqEnd: 300, q: 0.8 });
+    noise({ at: 0.05, dur: 0.18, peak: 0.15, attack: 0.01, type: 'lowpass', freq: 400 });
+  },
+  /** Huf auf dem Teppich */
+  hoof(peak = 0.4) {
+    if (!ready()) return;
+    tone({ dur: 0.09, peak, attack: 0.001, freq: 140 + Math.random() * 40, freqEnd: 60 });
+    noise({ dur: 0.05, peak: peak * 0.5, attack: 0.001, type: 'lowpass', freq: 900 });
+  },
+  /** Geweih trifft, Figur kippt vom Stuhl */
+  deerHit() {
+    if (!ready()) return;
+    noise({ dur: 0.12, peak: 0.5, attack: 0.001, type: 'bandpass', freq: 1800, q: 2 }); // Geweih: hölzernes Klacken
+    tone({ dur: 0.08, peak: 0.25, attack: 0.001, type: 'square', freq: 520, freqEnd: 300 });
+    tone({ at: 0.05, dur: 0.25, peak: 0.45, type: 'sine', freq: 330, freqEnd: 120 }); // "Uff"
+    tone({ at: 0.35, dur: 0.5, peak: 0.8, attack: 0.001, freq: 90, freqEnd: 35 }); // Aufprall auf dem Boden
+    noise({ at: 0.35, dur: 0.3, peak: 0.45, type: 'lowpass', freq: 1100, freqEnd: 120 });
+  },
+  /** Zufriedenes Röhren (kurz, nasal) */
+  bleat() {
+    if (!ready()) return;
+    tone({ dur: 0.55, peak: 0.16, attack: 0.04, type: 'sawtooth', freq: 300, freqEnd: 420 });
+    tone({ at: 0.5, dur: 0.35, peak: 0.12, attack: 0.02, type: 'sawtooth', freq: 420, freqEnd: 260 });
+    noise({ dur: 0.8, peak: 0.05, attack: 0.05, type: 'bandpass', freq: 1200, q: 2 });
+  },
   /** Glas abstellen */
   clink() {
     if (!ready()) return;

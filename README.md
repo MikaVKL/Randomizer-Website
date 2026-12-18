@@ -83,6 +83,7 @@ der Server, alle sehen dieselbe Drehung und am Ende das Gewinnerfeld. Die Liste 
 | `/smite p2` | Blitz trifft die Person, sie ist 30 Sekunden verkohlt |
 | `/shrink p2`, `/grow p2`, `/normal p2` | Person schrumpft, wächst oder wird wieder normal (die Sicht dieser Person ändert sich mit). Derselbe Befehl noch mal macht auch wieder normal |
 | `/swap p2 p4` | Zwei Personen tauschen die Plätze |
+| `/reh p3` | Ein Reh trabt heran, scharrt, rammt die Person mit dem Geweih vom Stuhl und galoppiert davon (bis zu 3 Personen) |
 | `/spotlight p3` | Raum dunkel, Scheinwerfer auf die Person. Aus mit `/spotlight off`, demselben Befehl noch mal oder dem Button „Licht an“ |
 | `/drink p2 p3 p5` | Stellt jeder genannten Person einen Shot hin (max. 3). Trinken ist freiwillig: Shot anklicken oder „Trinken“. Danach schwankt die Sicht 20 Sekunden mit leichter Übelkeit, und die anderen sehen rote Wangen. Jeder weitere Shot im Rausch macht es stärker (bis Stufe 5) und verlängert um 20 Sekunden. Zwischen zwei Shots muss man erst austrinken |
 | `/players` | Nummern anzeigen |
@@ -113,6 +114,9 @@ Bei `/smite`, `/shrink`, `/grow`, `/normal` und `/drink` gehen mehrere Ziele gle
 An der Bar stehen im obersten Regal drei Flaschen, die etwas stärker leuchten. Wer sie in der richtigen
 Reihenfolge anklickt (von rechts nach links), öffnet das Hinterzimmer und kann eine geheime Figur wählen.
 Alle am Tisch sehen die gewählte Figur.
+
+Dazu gibt es Figuren aus Modelldateien: **Coole Banane** und **Bauarbeiter** (umgewandelt mit
+`node scripts/glb-to-skin.cjs <name> <modell.glb> <ausgabe.glb>`, Maße pro Modell in `scripts/glb-to-skin.html`).
 
 Eine der geheimen Figuren ist die **Import-Figur**: ein hochgeladenes 3D-Modell (`client/public/models/import-figur.glb`).
 Kopf, Körper und Beine stammen aus der Datei, die Arme sind die normalen animierten Arme. Neu erzeugt wird die Datei aus
@@ -252,3 +256,10 @@ Startet Server (Port 3000) und Vite (Port 5173) mit Live-Reload: http://localhos
 - `client/src/ui/`: Startseite und Bedienoberfläche
 - `client/src/textures.js`: Kartenvorderseite und Filz
 - `client/public/card-back.png`: Kartenrückseite (einfach durch eine andere Grafik ersetzen, Seitenverhältnis ca. 2:3)
+
+## Fremde 3D-Modelle
+
+- Reh: „Deer“ von Pixel (Poly Pizza)
+- Coole Banane: „Cool Bannana Guy“ von Polygonal Mind (Poly Pizza)
+- Bauarbeiter: „Worker“ von Quaternius (Poly Pizza)
+- Import-Figur: hochgeladenes OBJ-Modell mit seinen Texturen

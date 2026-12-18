@@ -13,6 +13,7 @@ export function numberedPlayers(room) {
 const HELP = [
   '/kick p3        Person 3 in die Hölle schicken (auch: /kick Name)',
   '/smite p3       Blitz! 30 Sekunden verkohlt (auch mehrere: /smite p2 p3)',
+  '/reh p3         Ein Reh rammt die Person vom Stuhl (bis zu 3 auf einmal)',
   '/shrink p3      Schrumpfen (noch mal = wieder normal)',
   '/grow p3        Riesig (noch mal = wieder normal)',
   '/normal p3      Wieder normale Größe (auch: /normal alle)',
@@ -56,6 +57,8 @@ function findTargets(room, args) {
 const ACTION_HINT = {
   '/kick': 'ab in die Hölle',
   '/smite': 'Blitz',
+  '/reh': 'Reh-Angriff',
+  '/deer': 'Reh-Angriff',
   '/shrink': 'schrumpfen',
   '/grow': 'wachsen',
   '/normal': 'normale Größe',
@@ -129,6 +132,8 @@ export default function Console({ room, onClose }) {
         return res?.error ? print(res.error, 'error') : print(`${target.player.name} fährt zur Hölle. 🔥`, 'ok');
       }
       case '/smite':
+      case '/reh':
+      case '/deer':
       case '/shrink':
       case '/grow':
       case '/normal':
@@ -159,6 +164,10 @@ export default function Console({ room, onClose }) {
         if (c === '/smite') {
           res = await emitWithAck('fx:smite', { playerIds: ids });
           return res?.error ? print(res.error, 'error') : print(`⚡ ${names} wurde vom Blitz getroffen.`, 'ok');
+        }
+        if (c === '/reh' || c === '/deer') {
+          res = await emitWithAck('fx:deer', { playerIds: ids.slice(0, 3) });
+          return res?.error ? print(res.error, 'error') : print(`🦌 Ein Reh hat es auf ${names} abgesehen.`, 'ok');
         }
         if (c === '/drink') {
           res = await emitWithAck('fx:drink', { playerIds: ids });

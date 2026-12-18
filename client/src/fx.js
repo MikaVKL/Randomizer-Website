@@ -1,5 +1,5 @@
 import { socket } from './socket.js';
-import { sfx } from './sound.js';
+import { at3d, sfx } from './sound.js';
 import { getPlayerId as myId } from './identity.js';
 // Gemeinsame, sich schnell ändernde Effekt-Werte für die 3D-Szene (bewusst außerhalb von React).
 
@@ -75,7 +75,10 @@ export function fxTime(type, id) {
   return fxTimes.get(`${type}:${id}`) ?? -Infinity;
 }
 
-socket.on('fx', ({ type, ids }) => {
+socket.on('fx', (event) => triggerFx(event.type, event.ids));
+
+/** Effekt abspielen (vom Server, oder im Testbereich direkt). */
+export function triggerFx(type, ids) {
   const now = performance.now();
   for (const id of ids ?? []) fxTimes.set(`${type}:${id}`, now);
   if (type === 'smite') {
@@ -86,6 +89,21 @@ socket.on('fx', ({ type, ids }) => {
     sfx.poof();
   } else if (type === 'drink') {
     setTimeout(() => sfx.gulp(), 450);
+  } else if (type === 'deer') {
+    // Zeitplan wie in scene/Deer.jsx (DEER)
+    for (const id of ids ?? []) {
+      const pos = seatSound(id);
+      const play = (sec, fn) => setTimeout(() => at3d(pos, fn), sec * 1000);
+      play(0, () => sfx.poof());
+      play(1.15, () => sfx.snort());
+      play(1.65, () => sfx.snort());
+      for (let t = 2.1; t < 2.75; t += 0.1) play(t, () => sfx.hoof(0.45));
+      play(2.75, () => sfx.deerHit());
+      setTimeout(() => shake(id === myId() ? 0.09 : 0.02, id === myId() ? 900 : 400), 2750);
+      play(3.35, () => sfx.bleat());
+      for (let t = 4.6; t < 6; t += 0.13) play(t, () => sfx.hoof(0.25));
+      play(6, () => sfx.poof());
+    }
   } else if (type === 'serve' || type === 'bonk') {
     // Barkeeper: Zeitplan der Animation steht in BAR_TIMING
     fx.barEvent = { type, id: ids?.[0], at: now };
@@ -101,7 +119,7 @@ socket.on('fx', ({ type, ids }) => {
       }, BAR_TIMING.bonkHit * 1000);
     }
   }
-});
+}
 
 /** Restzeit (ms) aus dem Raumzustand in einen lokalen Endzeitpunkt umrechnen. */
 export function untilFromMs(ms) {
