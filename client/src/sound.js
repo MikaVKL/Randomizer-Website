@@ -552,7 +552,7 @@ function startAmbience() {
 // Eigene Musik vom Gerät (siehe unten) ersetzt sie.
 const MUSIC_KEY = 'impostorTable.music';
 const BUILTIN_URL = '/music/poker.mp3';
-const BUILTIN_VOLUME = 0.45;
+const BUILTIN_VOLUME = 0.36; // 20 % leiser als zuvor (0,45)
 const CUSTOM_VOLUME = 0.55;
 let musicOn = localStorage.getItem(MUSIC_KEY) !== '0';
 let musicWanted = false;
