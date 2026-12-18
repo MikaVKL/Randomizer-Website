@@ -159,7 +159,7 @@ const MONOCLE_EYE = new THREE.Vector3(-0.058, 0.035, 0.178);
 const MONOCLE_GRIP = new THREE.Vector3(-0.085, -0.03, 0.2);
 // Kettchen: am Revers befestigt (Körper-Koordinaten)
 const CHAIN_ANCHOR = new THREE.Vector3(-0.085, 1.12, 0.16);
-const MONO_OUT = 1.6; // Sekunden: rausfallen, baumeln, wegstecken
+const MONO_OUT = 1.8; // Sekunden: mit der Hand rausnehmen, an der Brust baumeln lassen, wegstecken
 const bounceOut = (k) => {
   if (k < 1 / 2.75) return 7.5625 * k * k;
   if (k < 2 / 2.75) return 7.5625 * (k -= 1.5 / 2.75) * k + 0.75;
@@ -591,6 +591,9 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     const ss = THREE.MathUtils.smoothstep;
     const monoGrab = p.monoOn ? ss(monoIn, 0, 0.3) * (1 - ss(monoIn, 0.3, 0.65)) : 0;
     const monoReach = p.monoOn ? ss(monoIn, 0.3, 0.65) * (1 - ss(monoIn, 0.75, 1.15)) : 0;
+    // Rausnehmen: Hand hoch zum Auge (0-0.35 s), mit dem Monokel runter zur Brust (0.35-0.75 s), zurück (0.75-1.1 s)
+    const outReach = !p.monoOn ? ss(monoOut, 0, 0.35) * (1 - ss(monoOut, 0.35, 0.75)) : 0;
+    const outLower = !p.monoOn ? ss(monoOut, 0.35, 0.75) * (1 - ss(monoOut, 0.75, 1.1)) : 0;
 
     // All-in: nach vorne lehnen und mit beiden Händen die Chips in die Mitte schieben
     const ai = allIns.get(player.id);
@@ -650,6 +653,14 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         tmp.b.copy(MONOCLE_GRIP).applyMatrix4(head.current.matrix);
         tmp.hand.lerp(tmp.b, monoReach);
       }
+      if (side === -1 && (outReach > 0.001 || outLower > 0.001)) {
+        // Monokel mit der Hand aus dem Auge nehmen …
+        tmp.b.copy(MONOCLE_GRIP).applyMatrix4(head.current.matrix);
+        tmp.hand.lerp(tmp.b, outReach);
+        // … und runter zur Brust bringen
+        tmp.b.copy(CHAIN_ANCHOR).applyMatrix4(body.current.matrix).add(tmp.c.set(0.02, -0.2, 0.06));
+        tmp.hand.lerp(tmp.b, outLower);
+      }
       if (kickT != null && kickT > 0.4) {
         // An der Tischkante festkrallen (bleibt in der Welt stehen, während der Körper sinkt) …
         tmp.a.set(REST_HAND.x * side * 1.3, REST_HAND.y + depth, REST_HAND.z + 0.04).divideScalar(sc);
@@ -697,14 +708,24 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         m.position.copy(MONOCLE_EYE).applyMatrix4(head.current.matrix);
         m.quaternion.copy(head.current.quaternion);
         m.scale.setScalar(1);
-      } else if (falling) {
-        // rausfallen, am Kettchen hängen bleiben und auspendeln, dann weggesteckt
+      } else if (falling && monoOut < 0.75) {
+        // bleibt im Auge, bis die Hand da ist, dann zwischen den Fingern mit nach unten
+        const hand = rightArm.current.hand;
         tmp.a.copy(MONOCLE_EYE).applyMatrix4(head.current.matrix);
+        tmp.b.set(0, 0.12, 0.02).applyQuaternion(hand.quaternion).add(hand.position);
+        m.position.lerpVectors(tmp.a, tmp.b, ss(monoOut, 0.3, 0.42));
+        m.quaternion.copy(head.current.quaternion);
+        m.scale.setScalar(1);
+      } else if (falling) {
+        // losgelassen: hängt am Kettchen, pendelt kurz aus und wird weggesteckt
+        const k = monoOut - 0.75;
+        const hand = rightArm.current.hand;
+        tmp.a.set(0, 0.12, 0.02).applyQuaternion(hand.quaternion).add(hand.position);
         tmp.b.copy(tmp.anchor).add(tmp.c.set(0, -0.13, 0.03));
-        m.position.lerpVectors(tmp.a, tmp.b, bounceOut(Math.min(1, monoOut / 0.4)));
-        const swing = Math.sin(monoOut * 11) * Math.exp(-monoOut * 2.2) * Math.min(1, monoOut / 0.3);
-        m.position.x += swing * 0.035;
-        m.rotation.set(0.3, 0, swing * 0.6);
+        m.position.lerpVectors(tmp.a, tmp.b, bounceOut(Math.min(1, k / 0.3)));
+        const swing = Math.sin(k * 11) * Math.exp(-k * 3) * Math.min(1, k / 0.2);
+        m.position.x += swing * 0.025;
+        m.rotation.set(0.3, 0, swing * 0.5);
         m.scale.setScalar(1 - THREE.MathUtils.smoothstep(monoOut, MONO_OUT - 0.35, MONO_OUT));
       }
       // Kettchen vom Revers zum Monokel, leicht durchhängend
@@ -722,7 +743,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     }
     if (monoEye.current) {
       // Lupen-Effekt: das Auge hinter dem Glas wirkt größer
-      const big = p.monoOn ? ss(monoIn, 0.55, 0.75) : 0;
+      const big = p.monoOn ? ss(monoIn, 0.55, 0.75) : 1 - ss(monoOut, 0.3, 0.42);
       monoEye.current.scale.setScalar(1 + 0.45 * big);
     }
   });
