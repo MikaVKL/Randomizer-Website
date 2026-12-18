@@ -356,15 +356,21 @@ export function makeSkinMats(id) {
   }
   if (id === 'importfigur') {
     // Texturen aus dem hochgeladenen Modell (client/public/models/importfigur/)
-    const tex = (name) => {
+    const tex = (name, normal = false) => {
       const t = new THREE.TextureLoader().load(`/models/importfigur/${name}.webp`);
-      t.colorSpace = THREE.SRGBColorSpace;
+      if (!normal) t.colorSpace = THREE.SRGBColorSpace; // Strukturbilder (_n) bleiben linear
       t.anisotropy = 4;
+      // Die Datei nutzt UV-Werte von -1 bis 0: ohne Wiederholen würde nur die Randzeile gestreckt
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
       return t;
     };
+    // Farbbild plus Strukturbild (Falten, Nähte, Reißverschluss) aus der Modelldatei
+    const withNormal = (name, extra) => m({ map: tex(name), normalMap: tex(`${name}_n`, true), ...extra });
     const m = (extra) => new THREE.MeshStandardMaterial({ roughness: 0.8, ...extra });
     const sleeve = m({ color: '#272524' }); // animierte Arme: Grundfarbe der Jackentextur
-    const trousers = m({ color: '#2e3442', roughness: 0.9 }); // zur Hose kam keine Textur mit
+    const trousers = m({ color: '#24272c', roughness: 0.9 }); // Grundfarbe der Hosentextur
+    const trousersTex = withNormal('trousers', { roughness: 0.9 });
+    const jacketTex = withNormal('jacket');
     return {
       jacket: sleeve,
       sleeveLower: sleeve,
@@ -375,9 +381,12 @@ export function makeSkinMats(id) {
       shin: trousers,
       shoe: trousers,
       // Teile aus der Modelldatei
-      body_jacket: m({ map: tex('jacket') }),
-      body_shirt: m({ map: tex('shirt') }),
-      gear: m({ map: tex('gear'), roughness: 0.6 }),
+      body_jacket: jacketTex,
+      legs_jacket: jacketTex, // Jackensaum am Schoß
+      body_shirt: withNormal('shirt'),
+      body_trousers: trousersTex,
+      legs_trousers: trousersTex,
+      gear: withNormal('gear', { roughness: 0.6 }),
       strap: m({ map: tex('strap'), roughness: 0.6 }),
       face: m({ map: tex('face'), roughness: 0.65 }),
       hair: m({ map: tex('hair'), side: THREE.DoubleSide, roughness: 0.9 }), // ohne Alpha: sonst fast unsichtbar
