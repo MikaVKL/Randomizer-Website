@@ -114,6 +114,10 @@ An der Bar stehen im obersten Regal drei Flaschen, die etwas stärker leuchten. 
 Reihenfolge anklickt (von rechts nach links), öffnet das Hinterzimmer und kann eine geheime Figur wählen.
 Alle am Tisch sehen die gewählte Figur.
 
+Eine der geheimen Figuren ist die **Import-Figur**: ein hochgeladenes 3D-Modell (`client/public/models/import-figur.glb`).
+Kopf, Körper und Beine stammen aus der Datei, die Arme sind die normalen animierten Arme. Neu erzeugt wird die Datei aus
+einem OBJ mit `node scripts/obj-to-skin.mjs <modell.obj> client/public/models/import-figur.glb`.
+
 Im Hinterzimmer kann man außerdem ein **eigenes Gesicht** hochladen (PNG, JPG oder WebP). Das Foto wird im Browser
 zugeschnitten (Zoom und Ausschnitt per Schieberegler), verkleinert und vorne auf den Kopf der normalen Figur gelegt.
 Es liegt nur im Arbeitsspeicher des Servers und ist nach dem Beenden weg.

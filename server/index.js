@@ -21,7 +21,7 @@ const MAX_WEIGHT = 10; // Chance je Impostor-Anzahl: 0 (nie) bis 10
 const EMPTY_ROOM_TTL_MS = 15 * 60_000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 // Geheime Figuren (müssen zu client/src/scene/skins.jsx passen)
-const SKINS = new Set(['kapitaen', 'hawaii', 'agent', 'blechmann']);
+const SKINS = new Set(['kapitaen', 'hawaii', 'agent', 'blechmann', 'importfigur']);
 // Eigenes Gesicht: kleines Bild (wird im Browser verkleinert), nur im Arbeitsspeicher
 const MAX_FACE_BYTES = 200 * 1024;
 const FACE_DATA_URL = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/;

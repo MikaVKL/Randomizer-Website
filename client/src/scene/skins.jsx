@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { Suspense } from 'react';
+import { useGLTF } from '@react-three/drei';
 
 /*
  * Geheime Figuren (freigeschaltet über die drei Flaschen an der Bar).
@@ -33,6 +35,13 @@ export const SKINS = [
     name: 'Der Blechmann',
     style: 'Blechspielzeug',
     description: 'Aufziehroboter mit Nieten, Antenne und leuchtenden Augen.',
+  },
+  {
+    id: 'importfigur',
+    name: 'Import-Figur',
+    style: 'Eigenes 3D-Modell',
+    description: 'Hochgeladenes Modell (OBJ). Arme und Hände bewegen sich wie bei den anderen Figuren.',
+    model: '/models/import-figur.glb', // Kopf, Körper und Beine kommen aus der Datei
   },
 ];
 
@@ -327,7 +336,56 @@ export function makeSkinMats(id) {
       agentHairTip: m('#8c5a33', { roughness: 0.95 }),
     };
   }
+  if (id === 'importfigur') {
+    // Das Modell kam ohne Texturen: schlichte Farben je Teil
+    const m = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
+    const jacket = m('#4a4038');
+    const trousers = m('#2e3442');
+    return {
+      jacket,
+      sleeveLower: jacket,
+      shirt: m('#2a2c30'),
+      skin: m('#d9a77f', { roughness: 0.65 }),
+      trousers,
+      shin: trousers,
+      shoe: m('#3a2a1e', { roughness: 0.6 }),
+      gear: m('#3a2a1e', { roughness: 0.6 }),
+      hair: m('#6b4a2e', { roughness: 0.9 }),
+    };
+  }
   return {};
+}
+
+// --- Figuren aus einer Modelldatei (client/public/models/*.glb) -------------------
+// Die Datei enthält Teile mit Namen "<gruppe>_<material>", z. B. head_hair oder legs_trousers.
+// Gruppe: head (folgt dem Blick, Ursprung = Kopfmitte), body (dreht sich mit), legs (fest).
+// Material: Name eines Eintrags aus makeSkinMats (face = Haut).
+export const modelOf = (id) => SKINS.find((s) => s.id === id)?.model ?? null;
+SKINS.forEach((s) => s.model && useGLTF.preload(s.model));
+
+function ModelParts({ url, group, mats }) {
+  const { nodes } = useGLTF(url);
+  return (
+    <group>
+      {Object.values(nodes)
+        .filter((n) => n.isMesh && n.name.startsWith(`${group}_`))
+        .map((n) => {
+          const key = n.name.slice(group.length + 1);
+          return <mesh key={n.name} geometry={n.geometry} material={mats[key === 'face' ? 'skin' : key] ?? mats.jacket} castShadow />;
+        })}
+    </group>
+  );
+}
+
+/** Teil einer Modell-Figur; lädt die Datei im Hintergrund (bis dahin unsichtbar). */
+export function ModelSkinPart({ id, group, mats }) {
+  const url = modelOf(id);
+  if (!url) return null;
+  return (
+    <Suspense fallback={null}>
+      <ModelParts url={url} group={group} mats={mats} />
+    </Suspense>
+  );
 }
 
 // --- Field Agent: Teile, die auf die normale Figur gesetzt werden ----------------
@@ -512,6 +570,19 @@ export function AgentHair({ mats }) {
 
 /** Oberkörper der geheimen Figur (im Körper-Group, dreht sich mit). */
 export function SkinBody({ id, mats }) {
+  if (modelOf(id)) {
+    return (
+      <group>
+        <ModelSkinPart id={id} group="body" mats={mats} />
+        {/* Schultern: decken den Übergang zu den animierten Armen ab */}
+        {[-1, 1].map((side) => (
+          <mesh key={side} position={[side * 0.2, 1.25, 0.05]} material={mats.jacket}>
+            <sphereGeometry args={[0.075, 12, 10]} />
+          </mesh>
+        ))}
+      </group>
+    );
+  }
   if (id === 'kapitaen') {
     return (
       <group>
@@ -588,6 +659,7 @@ export function SkinBody({ id, mats }) {
 
 /** Kopf der geheimen Figur (im Kopf-Group, folgt dem Blick). */
 export function SkinHead({ id, mats }) {
+  if (modelOf(id)) return <ModelSkinPart id={id} group="head" mats={mats} />;
   if (id === 'kapitaen') {
     return (
       <group>

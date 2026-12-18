@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CARD_W, LOOK_BASE_PITCH, SEAT_RADIUS, TABLE_TOP, hueFromString, polar } from '../layout.js';
 import { looks } from '../looks.js';
 import { allIns } from '../pokerEvents.js';
-import { AgentBody, AgentHair, AgentLegs, SKINS, SkinBody, SkinHead, makeSkinMats } from './skins.jsx';
+import { AgentBody, AgentHair, AgentLegs, ModelSkinPart, SKINS, SkinBody, SkinHead, makeSkinMats, modelOf } from './skins.jsx';
 import HellPit from './HellPit.jsx';
 import { BAR_TIMING, KICK_SECONDS, drunkStrength, fx, fxTime, gripAmount, holeOpen, shake, sinkDepth, untilFromMs } from '../fx.js';
 import { Smoke } from './Wheel.jsx';
@@ -359,6 +359,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
   // Outfit-Skins behalten Kopf, Gesicht und Körperform der normalen Figur
   const outfit = !!SKINS.find((s) => s.id === skinId)?.outfit;
   const fullSkin = skinId && !outfit;
+  const modelSkin = !!modelOf(skinId); // Beine kommen aus der Modelldatei
   const faceTexture = useFaceTexture(roomCode, player.id, fullSkin ? null : player.face);
   const photo = !!faceTexture;
   // Namensschilder liegen über dem 3D-Bild; beim Ansehen der eigenen Karte ausblenden.
@@ -873,7 +874,8 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       {/* Vom Rest sieht man sich in der Ego-Perspektive selbst nicht. */}
       <group visible={!isMe}>
         {/* Beine */}
-        {[-1, 1].map((side) => (
+        {modelSkin && <ModelSkinPart id={skinId} group="legs" mats={mats} />}
+        {!modelSkin && [-1, 1].map((side) => (
           <group key={side}>
             <mesh position={[side * 0.1, 0.68, 0.16]} rotation={[Math.PI / 2, 0, 0]} material={mats.trousers}>
               <capsuleGeometry args={[0.07, 0.3, 4, 10]} />
