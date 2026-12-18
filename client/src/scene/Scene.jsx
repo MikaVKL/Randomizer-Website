@@ -171,6 +171,7 @@ export default function Scene({
   const players = room?.players ?? [];
   const angles = seatAngles(players.length);
   const angleOf = new Map(players.map((p, i) => [p.id, angles[i]]));
+  fx.seatAngles = angleOf; // für räumlichen Klang und Gesten
   const myAngle = room ? angleOf.get(playerId) : undefined;
   const me = players.find((p) => p.id === playerId);
   const spotAngle = room?.spotlight ? angleOf.get(room.spotlight) ?? null : null;

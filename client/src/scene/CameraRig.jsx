@@ -14,6 +14,7 @@ import {
 import { socket } from '../socket.js';
 import { getPlayerId } from '../identity.js';
 import { fx, sinkDepth, drunkStrength } from '../fx.js';
+import { setListener } from '../sound.js';
 
 const EYE_HEIGHT = 1.52;
 const EYE_INSET = 0.12; // etwas Richtung Tisch, damit man nicht im eigenen Hocker sitzt
@@ -30,6 +31,7 @@ const FOCUS_PITCH =
 
 const ORBIT_LOOK = new THREE.Vector3(0, 1.0, -0.2);
 const tmp = {
+  ear: new THREE.Vector3(),
   pos: new THREE.Vector3(),
   quat: new THREE.Quaternion(),
   euler: new THREE.Euler(0, 0, 0, 'YXZ'),
@@ -60,6 +62,7 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
   const sent = useRef({ yaw: 99, pitch: 99, holding: false, zoom: false, at: 0 });
   const zoom = useRef({ wheel: 1, rightHeld: false, current: 1 });
   const warped = useRef(false);
+  const lastEar = useRef(0);
   const focusRef = useRef(focus);
   focusRef.current = focus;
   const seated = seatAngle != null;
@@ -261,6 +264,7 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       const follow = focusing || watching ? 3.5 : FOLLOW;
       l.yaw = THREE.MathUtils.damp(l.yaw, goalYaw, follow, delta);
       l.pitch = THREE.MathUtils.damp(l.pitch, goalPitch, follow, delta);
+      fx.myYaw = l.yaw; // für Gesten (Zeigen in Blickrichtung)
 
       const breathe = Math.sin(clock.elapsedTime * 1.1) * 0.006;
       const fall = fallT == null ? 0 : sinkDepth(fallT);
@@ -309,6 +313,12 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       camera.position.x += (Math.random() - 0.5) * amp;
       camera.position.y += (Math.random() - 0.5) * amp;
       camera.position.z += (Math.random() - 0.5) * amp;
+    }
+    // Räumlicher Klang: Ohren sitzen an der Kamera
+    if (now - lastEar.current > 60) {
+      lastEar.current = now;
+      camera.getWorldDirection(tmp.ear);
+      setListener(camera.position.x, camera.position.y, camera.position.z, tmp.ear.x, tmp.ear.y, tmp.ear.z);
     }
   });
 

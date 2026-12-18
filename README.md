@@ -167,6 +167,12 @@ Alles liegt nur im Arbeitsspeicher und ist nach dem Beenden weg.
 - **Impostor erwischt:** Ein Türsteher bricht durch die Wand, schnappt sich den Impostor und legt ihn per Suplex auf den Boden. Alle Kameras schauen kurz hin.
 - **Daneben:** traurige Posaune.
 
+## Gesten und Raumklang
+
+- Links am Rand gibt es eine Gesten-Leiste (oder Tasten **1–7**): 👋 Winken, 👉 Zeigen (in deine Blickrichtung), 👍 Daumen hoch, 🤦 Facepalm, 🤷 Schulterzucken, 👊 auf den Tisch hauen, 👏 Klatschen. Deine Figur macht die Geste bei allen anderen, darüber erscheint kurz das Emoji.
+- Geräusche sind räumlich: Checks, Chips, Erhöhen, Passen, Tischhauen und Klatschen kommen von dem Platz, an dem sie passieren. Mit Kopfhörern hört man, wer gerade dran war.
+- Im Hintergrund murmeln Gäste aus allen Ecken des Casinos; ab und zu klirren Gläser, dudelt ein Automat oder jubelt ein anderer Tisch.
+
 ## Poker (Texas Hold'em)
 
 Unter **Einstellungen → ♠ Poker** wird der Tisch zum Pokertisch (No Limit Hold'em, 2–10 Spieler).

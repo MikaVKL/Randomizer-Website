@@ -1,7 +1,7 @@
 // Poker-Ereignisse vom Server: Geräusche, Ticker oben rechts, All-in-Animationen.
 import { socket } from './socket.js';
-import { sfx } from './sound.js';
-import { fx } from './fx.js';
+import { sfx, at3d } from './sound.js';
+import { fx, seatSound } from './fx.js';
 import { getPlayerId } from './identity.js';
 
 const listeners = new Set();
@@ -45,17 +45,19 @@ if (typeof window !== 'undefined') window.__brick = throwBrick;
 
 socket.on('poker:event', (e) => {
   const who = e.name;
+  // Aktionen klingen von dem Platz, an dem sie passieren
+  const here = (play) => at3d(seatSound(e.id), play);
   switch (e.type) {
     case 'check':
-      sfx.knock();
+      here(() => sfx.knock());
       push(`${who} checkt${e.auto ? ' (Zeit um)' : ''}`, 'check');
       break;
     case 'call':
-      sfx.chips();
+      here(() => sfx.chips());
       push(`${who} geht mit (${fmt(e.amount)})`, 'call');
       break;
     case 'raise':
-      sfx.register();
+      here(() => sfx.register());
       push(e.to === e.raisedBy ? `${who} setzt ${fmt(e.to)}` : `${who} erhöht um ${fmt(e.raisedBy)} auf ${fmt(e.to)}`, 'raise');
       break;
     case 'allin':
@@ -64,11 +66,11 @@ socket.on('poker:event', (e) => {
       allIns.set(e.id, { at: performance.now(), flick: e.flick, amount: e.amount });
       if (!allInHands.has(e.handNo)) allInHands.set(e.handNo, new Set());
       allInHands.get(e.handNo).add(e.id);
-      if (e.flick) setTimeout(() => sfx.flick(), 1550);
+      if (e.flick) setTimeout(() => here(() => sfx.flick()), 1550);
       push(`${who} geht ALL-IN! (${fmt(e.to)})`, 'allin');
       break;
     case 'fold':
-      sfx.fold();
+      here(() => sfx.fold());
       push(`${who} passt${e.auto ? ' (Zeit um)' : ''}`, 'fold');
       break;
     case 'board':

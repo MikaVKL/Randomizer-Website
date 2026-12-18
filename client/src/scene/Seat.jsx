@@ -12,6 +12,7 @@ import { Smoke } from './Wheel.jsx';
 import { socket } from '../socket.js';
 import { suplexPose } from './Bouncer.jsx';
 import { sfx } from '../sound.js';
+import { CLAP_TIMES, EMOTE_BY_TYPE, SLAM_HIT, activeEmote, onEmote } from '../emotes.js';
 
 export const SIZE_SCALE = { small: 0.62, normal: 1, big: 1.55 };
 // Shot-Gläser liegen rechts neben dem Kartenplatz (Sitz-Koordinaten, nicht skaliert)
@@ -368,6 +369,21 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
   const leftArm = useRef();
   const rightArm = useRef();
   const pose = useRef({ hold: 0, monoOn: false, monoSince: -Infinity });
+  // Geste: Emoji-Blase über dem Kopf, solange sie läuft
+  const [bubble, setBubble] = useState(null);
+  useEffect(() => {
+    let timer;
+    const off = onEmote((id, type) => {
+      if (id !== player.id) return;
+      setBubble({ type, key: performance.now() });
+      clearTimeout(timer);
+      timer = setTimeout(() => setBubble(null), EMOTE_BY_TYPE[type].ms);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [player.id]);
   const monoEye = useRef();
   const chainA = useRef();
   const chainB = useRef();
@@ -559,6 +575,8 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
       const pitch = state ? LOOK_BASE_PITCH + state.pitch : LOOK_BASE_PITCH;
       // Kamera-Pitch nach oben = positiv; Kopf nach vorn neigen = positive X-Drehung
       head.current.rotation.y = THREE.MathUtils.damp(head.current.rotation.y, yaw * 0.75, 8, delta);
+      head.current.rotation.x -= p.emoHead ?? 0; // Gesten-Neigung vom letzten Bild wieder abziehen
+      p.emoHead = 0;
       head.current.rotation.x = THREE.MathUtils.damp(head.current.rotation.x, -pitch * 0.8, 8, delta);
       body.current.rotation.y = THREE.MathUtils.damp(body.current.rotation.y, yaw * 0.3, 6, delta);
     }
@@ -603,6 +621,18 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     body.current.rotation.x = lean * 0.25;
     head.current.position.z = lean * 0.36;
     head.current.position.y = HEAD_Y - lean * 0.05;
+
+    // Geste (Winken, Zeigen …): Hüllkurve rein/raus, Kopf macht mit
+    const emo = player.kicked ? null : activeEmote(player.id, now);
+    const emoW = emo ? ss(emo.t, 0, 0.28) * (1 - ss(emo.t, emo.dur - 0.35, emo.dur)) : 0;
+    const emoYaw = emo ? (isMe ? fx.myYaw ?? emo.yaw : emo.yaw) : 0;
+    if (emo && !isMe) {
+      if (emo.type === 'facepalm') p.emoHead = 0.4 * ss(emo.t, 0.2, 0.55) * emoW;
+      if (emo.type === 'slam') p.emoHead = 0.15 * ss(emo.t, 0.3, SLAM_HIT) * emoW;
+      if (emo.type === 'shrug') head.current.rotation.z += 0.16 * emoW;
+      head.current.rotation.x += p.emoHead ?? 0;
+    }
+    if (emo?.type === 'slam') body.current.rotation.x += 0.12 * ss(emo.t, 0.3, SLAM_HIT) * emoW;
 
     head.current.updateMatrix();
     body.current.updateMatrix();
@@ -668,6 +698,40 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
         tmp.b.set(side * 0.3, 1.95 + Math.sin(kickT * 17 + side) * 0.06, 0.25);
         tmp.b.lerp(tmp.a, grip);
         tmp.hand.lerp(tmp.b, Math.min(1, (kickT - 0.4) * 4));
+      }
+      if (emoW > 0.001) {
+        const t = emo.t;
+        let w = 0;
+        if (emo.type === 'wave' && side === -1) {
+          tmp.b.set(-0.34 + Math.sin(t * 13) * 0.08, 1.8, 0.24);
+          w = emoW;
+        } else if (emo.type === 'point' && side === -1) {
+          tmp.b.set(-SHOULDER.x + Math.sin(emoYaw) * 0.62, 1.33, SHOULDER.z + Math.cos(emoYaw) * 0.62);
+          w = emoW;
+        } else if (emo.type === 'thumbs' && side === -1) {
+          tmp.b.set(-0.15, 1.4 + Math.sin(ss(t, 0.25, 0.5) * Math.PI) * 0.05, 0.44);
+          w = emoW;
+        } else if (emo.type === 'facepalm' && side === -1) {
+          tmp.c.set(0.0, 0.03, 0.2).applyMatrix4(head.current.matrix);
+          tmp.b.copy(tmp.c).multiplyScalar(sc);
+          w = emoW * ss(t, 0.05, 0.4);
+        } else if (emo.type === 'shrug') {
+          tmp.b.set(side * 0.42, 1.06 + Math.sin(ss(t, 0.2, 0.6) * Math.PI) * 0.06, 0.32);
+          w = emoW;
+        } else if (emo.type === 'slam' && side === -1) {
+          // Faust hoch … und runter auf den Tisch
+          tmp.b.set(-0.2, 1.48, 0.5);
+          tmp.c.set(-0.2, TABLE_TOP + 0.04, 0.72);
+          tmp.b.lerp(tmp.c, ss(t, 0.3, SLAM_HIT));
+          w = ss(t, 0, 0.28) * (1 - ss(t, 1.0, emo.dur));
+        } else if (emo.type === 'clap') {
+          let d = Infinity;
+          for (const c of CLAP_TIMES) d = Math.min(d, Math.abs(t - c));
+          const sep = 0.03 + Math.min(1, d / 0.14) * 0.11;
+          tmp.b.set(side * sep, 1.22, 0.44);
+          w = emoW;
+        }
+        if (w > 0.001) tmp.hand.lerp(tmp.b.divideScalar(sc), w);
       }
       solveArm(arm, tmp.shoulder, tmp.hand, side);
     }
@@ -958,6 +1022,11 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
 
         </group>
 
+        {!isMe && bubble && !player.kicked && (
+          <Html key={bubble.key} position={[0, 2.32, 0]} center zIndexRange={[11, 0]}>
+            <div className="emote-bubble">{EMOTE_BY_TYPE[bubble.type].icon}</div>
+          </Html>
+        )}
         {!isMe && !selfHolding && !player.kicked && (
           <Html position={[0, 2.0, 0]} center zIndexRange={[10, 0]}>
             <div className={`nameplate ${player.connected ? '' : 'offline'}`}>

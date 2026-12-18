@@ -58,7 +58,7 @@ function env(gain, t, peak, attack, decay) {
   gain.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
 }
 
-function noise({ at = 0, dur = 0.3, peak = 0.5, attack = 0.005, type = 'bandpass', freq = 1000, q = 1, freqEnd, out = master }) {
+function noise({ at = 0, dur = 0.3, peak = 0.5, attack = 0.005, type = 'bandpass', freq = 1000, q = 1, freqEnd, out = currentOut ?? master }) {
   const t = ctx.currentTime + at;
   const src = ctx.createBufferSource();
   src.buffer = noiseBuffer;
@@ -75,7 +75,7 @@ function noise({ at = 0, dur = 0.3, peak = 0.5, attack = 0.005, type = 'bandpass
   src.stop(t + attack + dur + 0.05);
 }
 
-function tone({ at = 0, dur = 0.2, peak = 0.3, attack = 0.005, type = 'sine', freq = 440, freqEnd, out = master }) {
+function tone({ at = 0, dur = 0.2, peak = 0.3, attack = 0.005, type = 'sine', freq = 440, freqEnd, out = currentOut ?? master }) {
   const t = ctx.currentTime + at;
   const osc = ctx.createOscillator();
   osc.type = type;
@@ -86,6 +86,55 @@ function tone({ at = 0, dur = 0.2, peak = 0.3, attack = 0.005, type = 'sine', fr
   osc.connect(gain).connect(out);
   osc.start(t);
   osc.stop(t + attack + dur + 0.05);
+}
+
+// --- Räumlicher Klang: Geräusche kommen aus der Richtung, in der sie passieren ---
+let currentOut = null;
+/** Hörer = Kamera. Wird von der Kamera regelmäßig aktualisiert. */
+export function setListener(x, y, z, fx, fy, fz) {
+  if (!ctx) return;
+  const l = ctx.listener;
+  if (l.positionX) {
+    const t = ctx.currentTime;
+    l.positionX.setTargetAtTime(x, t, 0.05);
+    l.positionY.setTargetAtTime(y, t, 0.05);
+    l.positionZ.setTargetAtTime(z, t, 0.05);
+    l.forwardX.setTargetAtTime(fx, t, 0.05);
+    l.forwardY.setTargetAtTime(fy, t, 0.05);
+    l.forwardZ.setTargetAtTime(fz, t, 0.05);
+    l.upX.value = 0;
+    l.upY.value = 1;
+    l.upZ.value = 0;
+  } else {
+    l.setPosition(x, y, z);
+    l.setOrientation(fx, fy, fz, 0, 1, 0);
+  }
+}
+function panner(x, y, z, ref = 1.6) {
+  const p = ctx.createPanner();
+  p.panningModel = 'HRTF';
+  p.distanceModel = 'inverse';
+  p.refDistance = ref;
+  p.rolloffFactor = 1;
+  if (p.positionX) {
+    p.positionX.value = x;
+    p.positionY.value = y;
+    p.positionZ.value = z;
+  } else p.setPosition(x, y, z);
+  p.connect(master);
+  return p;
+}
+/** Spielt Geräusche an einer Stelle im Raum: at3d([x, y, z], () => sfx.knock()) */
+export function at3d(pos, play) {
+  if (!ready() || !pos) return play();
+  const p = panner(pos[0], pos[1] ?? 1, pos[2]);
+  currentOut = p;
+  try {
+    play();
+  } finally {
+    currentOut = null;
+  }
+  setTimeout(() => p.disconnect(), 5000);
 }
 
 // --- Einzelne Geräusche -------------------------------------------------------
@@ -255,6 +304,25 @@ export const sfx = {
     noise({ dur: 0.3, peak: 0.7, type: 'lowpass', freq: 1200, freqEnd: 100 });
     noise({ at: 0.02, dur: 0.6, peak: 0.25, type: 'bandpass', freq: 600, freqEnd: 200, q: 0.6 });
   },
+  /** Faust auf den Tisch (Geste) */
+  tableHit() {
+    if (!ready()) return;
+    tone({ dur: 0.25, peak: 0.5, attack: 0.001, freq: 120, freqEnd: 55 });
+    noise({ dur: 0.12, peak: 0.45, type: 'lowpass', freq: 1500, freqEnd: 200 });
+    // Chips und Gläser klirren mit
+    for (let i = 0; i < 4; i++) tone({ at: 0.03 + i * 0.035, dur: 0.1, peak: 0.05, freq: 2600 + Math.random() * 1800 });
+  },
+  /** Ein Klatscher (Geste) */
+  clap(at = 0) {
+    if (!ready()) return;
+    noise({ at, dur: 0.07, peak: 0.45, attack: 0.001, type: 'bandpass', freq: 1300 + Math.random() * 400, q: 1.1 });
+    noise({ at: at + 0.005, dur: 0.04, peak: 0.2, attack: 0.001, type: 'highpass', freq: 3000 });
+  },
+  /** Kurzes Seufzen beim Facepalm */
+  sigh() {
+    if (!ready()) return;
+    noise({ dur: 0.7, peak: 0.08, attack: 0.15, type: 'bandpass', freq: 650, freqEnd: 380, q: 1.5 });
+  },
   /** Impostor erwischt: Tusch */
   caught() {
     if (!ready()) return;
@@ -403,7 +471,13 @@ export const sfx = {
   },
 };
 
-// --- Leise Casino-Atmosphäre ---------------------------------------------------
+// --- Casino-Atmosphäre: Gemurmel und Geräusche aus allen Ecken des Raums ------------
+const CORNERS = [
+  [-5.5, 1.4, -5.5],
+  [5.5, 1.4, -5.5],
+  [-5.5, 1.4, 5.5],
+  [5.5, 1.4, 5.5],
+];
 function startAmbience() {
   // Raumrauschen
   const src = ctx.createBufferSource();
@@ -413,22 +487,63 @@ function startAmbience() {
   filter.type = 'lowpass';
   filter.frequency.value = 500;
   const gain = ctx.createGain();
-  gain.gain.value = 0.03;
+  gain.gain.value = 0.022;
   src.connect(filter).connect(gain).connect(master);
   src.start();
-  // ab und zu ferne Chips und ein Automat
+  // Stimmengemurmel: in jeder Ecke zwei "Stimmen" (gefiltertes Rauschen, das wie Sprache an- und abschwillt)
+  CORNERS.forEach((pos, k) => {
+    const out = panner(...pos, 2.5);
+    for (let v = 0; v < 2; v++) {
+      const s = ctx.createBufferSource();
+      s.buffer = noiseBuffer;
+      s.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 380 + Math.random() * 500;
+      bp.Q.value = 2.2;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      s.connect(bp).connect(g).connect(out);
+      s.start(0, Math.random() * 2);
+      // Silben-Rhythmus: Lautstärke und Tonhöhe wandern ständig
+      const talk = () => {
+        const t = ctx.currentTime;
+        const speaking = Math.random() < 0.7;
+        g.gain.setTargetAtTime(speaking ? 0.02 + Math.random() * 0.025 : 0.002, t, 0.08);
+        bp.frequency.setTargetAtTime(330 + Math.random() * 650, t, 0.06);
+        setTimeout(talk, 90 + Math.random() * (speaking ? 220 : 900));
+      };
+      setTimeout(talk, k * 170 + v * 60);
+    }
+  });
+  // Ab und zu: ferne Chips, Gläser, ein Automat, Lachen oder Jubel – aus einer zufälligen Ecke
   const blip = () => {
     if (ready()) {
+      const pos = CORNERS[Math.floor(Math.random() * CORNERS.length)];
       const r = Math.random();
-      if (r < 0.6) {
-        for (let i = 0; i < 2 + Math.floor(Math.random() * 4); i++) {
-          tone({ at: i * 0.05, dur: 0.12, peak: 0.02, freq: 2800 + Math.random() * 1500 });
+      at3d(pos, () => {
+        if (r < 0.35) {
+          for (let i = 0; i < 2 + Math.floor(Math.random() * 4); i++) {
+            tone({ at: i * 0.05, dur: 0.12, peak: 0.05, freq: 2800 + Math.random() * 1500 });
+          }
+        } else if (r < 0.55) {
+          // Gläser stoßen an
+          tone({ dur: 0.6, peak: 0.05, freq: 2400 + Math.random() * 600 });
+          tone({ at: 0.01, dur: 0.5, peak: 0.03, freq: 3300 + Math.random() * 500 });
+        } else if (r < 0.78) {
+          // Automat dudelt
+          const base = [523, 659, 784, 1047];
+          for (let i = 0; i < 6; i++) tone({ at: i * 0.09, dur: 0.08, peak: 0.025, type: 'square', freq: base[i % 4] * (i > 3 ? 1.5 : 1) });
+        } else if (r < 0.92) {
+          // kurzes Lachen: rhythmische "ha"-Stöße
+          for (let i = 0; i < 4; i++) noise({ at: i * 0.13, dur: 0.08, peak: 0.05 - i * 0.008, freq: 700 - i * 40, q: 4 });
+        } else {
+          // Jubel an einem anderen Tisch
+          noise({ dur: 1.4, peak: 0.07, attack: 0.15, freq: 900, freqEnd: 600, q: 0.8 });
         }
-      } else {
-        [880, 1109, 1319].forEach((f, i) => tone({ at: i * 0.12, dur: 0.12, peak: 0.012, type: 'square', freq: f }));
-      }
+      });
     }
-    setTimeout(blip, 3000 + Math.random() * 7000);
+    setTimeout(blip, 1800 + Math.random() * 4500);
   };
   setTimeout(blip, 3000);
 }

@@ -840,6 +840,24 @@ io.on('connection', (socket) => {
   });
 
   // Geheime Figur wählen (null = normale Figur)
+  // Gesten (Winken, Zeigen, …): nur an alle weiterreichen, mit kleiner Bremse
+  const EMOTES = new Set(['wave', 'point', 'thumbs', 'facepalm', 'shrug', 'slam', 'clap']);
+  socket.on('emote', (payload) => {
+    const ctx = context();
+    if (!ctx || ctx.player.kicked) return;
+    const now = Date.now();
+    if (now - (socket.data.lastEmoteAt ?? 0) < 700) return;
+    const type = payload?.type;
+    if (!EMOTES.has(type)) return;
+    socket.data.lastEmoteAt = now;
+    const yaw = Number(payload?.yaw);
+    io.to(ctx.room.code).emit('emote', {
+      id: ctx.player.id,
+      type,
+      yaw: Number.isFinite(yaw) ? Math.min(2, Math.max(-2, yaw)) : 0,
+    });
+  });
+
   socket.on('player:skin', (payload) => {
     const ctx = context();
     if (!ctx) return;

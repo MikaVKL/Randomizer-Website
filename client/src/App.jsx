@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { socket, emitWithAck } from './socket.js';
+import { EMOTES, sendEmote } from './emotes.js';
 import { getPlayerId, setPlayerId, getSavedRoom, setSavedRoom, getSavedName, setSavedName } from './identity.js';
 import { DEAL_INTERVAL, DEAL_LEAD_IN, cardLandTime } from './layout.js';
 import { sfx } from './sound.js';
@@ -202,6 +203,8 @@ export default function App() {
         else togglePeek();
       } else if (e.code === 'KeyF') {
         requestFlip();
+      } else if (/^Digit[1-7]$/.test(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        sendEmote(EMOTES[Number(e.code.slice(5)) - 1].type);
       }
     };
     window.addEventListener('keydown', onKey);

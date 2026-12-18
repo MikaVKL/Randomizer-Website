@@ -19,6 +19,13 @@ export const fx = {
   light: 1,
 };
 
+/** Wo im Raum sitzt diese Person? (für räumlichen Klang; null = man selbst oder unbekannt) */
+export function seatSound(id) {
+  if (id == null || id === myId()) return null;
+  const a = fx.seatAngles?.get(id);
+  return a == null ? null : [Math.sin(a) * 2.6, 1.15, Math.cos(a) * 2.6];
+}
+
 export function shake(amp, ms) {
   const now = performance.now();
   fx.shakeAmp = now < fx.shakeUntil ? Math.max(fx.shakeAmp, amp) : amp;
