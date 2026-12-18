@@ -177,8 +177,9 @@ Alles liegt nur im Arbeitsspeicher und ist nach dem Beenden weg.
 
 ## Gesten und Raumklang
 
-- Am PC: **R gedrückt halten** öffnet ein Gesten-Rad. Der Blick bleibt so lange stehen; die Maus in eine Richtung bewegen und R loslassen = Geste. Ohne Wischen loslassen = keine Geste.
-- Außerdem gibt es links am Rand eine Gesten-Leiste (auch fürs Handy) und die Tasten **1–7**: 👋 Winken, 👉 Zeigen (in deine Blickrichtung), 👍 Daumen hoch, 🤦 Facepalm, 🤷 Schulterzucken, 👊 auf den Tisch hauen, 👏 Klatschen. Deine Figur macht die Geste bei allen anderen, darüber erscheint kurz das Emoji.
+- Gesten gibt es nur noch über das Gesten-Rad: am PC **R gedrückt halten**, die Maus in eine Richtung bewegen und R loslassen. Der Blick bleibt so lange stehen; ohne Wischen loslassen = keine Geste.
+- Auf dem Handy öffnet der runde 👋-Knopf links das Rad, dort tippt man die Geste an.
+- Gesten: 👋 Winken, 👉 Zeigen (in deine Blickrichtung), 👍 Daumen hoch, 🤦 Facepalm, 🤷 Schulterzucken, 👊 auf den Tisch hauen, 👏 Klatschen. Deine Figur macht die Geste bei allen anderen, darüber erscheint kurz das Emoji. Die Tasten 1–7 gehen als Abkürzung weiterhin.
 - Geräusche sind räumlich: Checks, Chips, Erhöhen, Passen, Tischhauen und Klatschen kommen von dem Platz, an dem sie passieren. Mit Kopfhörern hört man, wer gerade dran war.
 - Im Hintergrund murmeln Gäste aus allen Ecken des Casinos; ab und zu klirren Gläser, dudelt ein Automat oder jubelt ein anderer Tisch.
 
@@ -255,6 +256,7 @@ Startet Server (Port 3000) und Vite (Port 5173) mit Live-Reload: http://localhos
 - `client/src/scene/`: 3D-Szene (Casino-Raum, Tisch, Dealer, Plätze, Karten)
 - `client/src/ui/`: Startseite und Bedienoberfläche
 - `client/src/textures.js`: Kartenvorderseite und Filz
+- `client/src/TestBench.jsx`: Testbereich für alle Figuren (nur mit `npm run dev`, dann `http://localhost:5173/?testbereich`)
 - `client/public/card-back.png`: Kartenrückseite (einfach durch eine andere Grafik ersetzen, Seitenverhältnis ca. 2:3)
 
 ## Fremde 3D-Modelle

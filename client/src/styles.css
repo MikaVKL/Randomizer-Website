@@ -432,29 +432,16 @@ body.brick-shake #root { animation: brick-shake 0.42s ease-out; }
 .vote-breakdown { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; font-size: 0.82rem; color: var(--muted, #aab); }
 @media (max-width: 600px) { .vote-verdict { font-size: 1.4rem; } .vote-headline { font-size: 1rem; } }
 
-/* Gesten-Leiste links */
-.emote-bar { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
-.emote-btn { position: relative; width: 44px; height: 44px; padding: 0; border-radius: 12px; font-size: 1.35rem; line-height: 1; display: grid; place-items: center; background: rgba(18, 14, 10, 0.72); border: 1px solid var(--border); }
-.emote-btn:hover { transform: scale(1.08); background: rgba(60, 40, 20, 0.85); }
-.emote-btn kbd { position: absolute; right: 2px; bottom: 1px; font-size: 0.6rem; font-family: inherit; opacity: 0.6; }
-@media (max-width: 600px) {
-  .emote-bar { top: auto; bottom: 150px; transform: none; gap: 4px; }
-  .emote-btn { width: 36px; height: 36px; font-size: 1.1rem; }
-  .emote-btn kbd { display: none; }
-}
 /* Sprechblase über dem Kopf bei einer Geste */
 .emote-bubble { font-size: 30px; line-height: 1; pointer-events: none; user-select: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6)); animation: emote-pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); }
 @keyframes emote-pop { from { transform: scale(0.2); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
 /* Gesten-Rad (R gedrückt halten) */
-.emote-hint { font-size: 0.68rem; text-align: center; opacity: 0.75; line-height: 1.2; }
-.emote-hint kbd { font-family: inherit; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
-/* Am PC ist das Rad der Hauptweg: Leiste schmal und dezent */
-@media (hover: hover) and (pointer: fine) {
-  .emote-bar { opacity: 0.55; transition: opacity 0.2s; }
-  .emote-bar:hover { opacity: 1; }
-}
-@media (hover: none), (pointer: coarse) { .emote-hint { display: none; } }
+/* Touch: Knopf öffnet das Gesten-Rad (am PC: R halten) */
+.emote-open { display: none; position: absolute; left: 12px; bottom: 150px; width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 1.3rem; background: rgba(18, 14, 10, 0.72); border: 1px solid var(--border); pointer-events: auto; }
+@media (hover: none), (pointer: coarse) { .emote-open { display: grid; place-items: center; } }
+.emote-wheel-backdrop { position: fixed; inset: 0; z-index: 39; pointer-events: auto; }
+.emote-wheel.tap .emote-wheel-item { pointer-events: auto; cursor: pointer; }
 .emote-wheel { position: fixed; width: 0; height: 0; z-index: 40; pointer-events: none; animation: wheel-in 0.14s ease-out; }
 @keyframes wheel-in { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: scale(1); } }
 .emote-wheel-ring { position: absolute; left: -150px; top: -150px; }

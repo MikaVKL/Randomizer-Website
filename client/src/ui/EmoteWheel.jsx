@@ -1,5 +1,6 @@
 // Gesten-Rad: R gedrückt halten, mit der Maus in eine Richtung wischen, loslassen = Geste.
 // Solange das Rad offen ist, bleibt der Blick stehen.
+// Auf Touch-Geräten öffnet ein kleiner Knopf das Rad; dort tippt man die Geste an.
 import { useEffect, useRef, useState } from 'react';
 import { EMOTES, sendEmote } from '../emotes.js';
 import { fx } from '../fx.js';
@@ -11,9 +12,20 @@ const STEP = (Math.PI * 2) / EMOTES.length;
 const angleOf = (i) => i * STEP;
 
 export default function EmoteWheel() {
-  const [wheel, setWheel] = useState(null); // { x, y, sel }
+  const [wheel, setWheel] = useState(null); // { x, y, sel, tap }
   const mouse = useRef({ x: innerWidth / 2, y: innerHeight / 2 });
   const open = useRef(null);
+  const closeRef = useRef(() => {});
+  // Touch: Rad in der Bildmitte, Gesten antippen
+  const openTap = () => {
+    open.current = { x: innerWidth / 2, y: innerHeight / 2, cx: innerWidth / 2, cy: innerHeight / 2, sel: null, tap: true };
+    fx.emoteWheel = true;
+    setWheel(open.current);
+  };
+  const pick = (i) => {
+    if (open.current) open.current = { ...open.current, sel: i };
+    closeRef.current(true);
+  };
 
   useEffect(() => {
     const isTyping = (t) =>
@@ -63,6 +75,7 @@ export default function EmoteWheel() {
       if (e.code === 'KeyR') close(true);
     };
     const onBlur = () => close(false);
+    closeRef.current = close;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('keydown', onDown);
     window.addEventListener('keyup', onUp);
@@ -76,10 +89,18 @@ export default function EmoteWheel() {
     };
   }, []);
 
-  if (!wheel) return null;
+  if (!wheel) {
+    return (
+      <button className="emote-open" title="Gesten" aria-label="Gesten" onClick={openTap}>
+        👋
+      </button>
+    );
+  }
   const sel = wheel.sel;
   return (
-    <div className="emote-wheel" style={{ left: wheel.cx, top: wheel.cy }}>
+    <>
+    {wheel.tap && <div className="emote-wheel-backdrop" onClick={() => closeRef.current(false)} />}
+    <div className={`emote-wheel ${wheel.tap ? 'tap' : ''}`} style={{ left: wheel.cx, top: wheel.cy }}>
       <svg className="emote-wheel-ring" viewBox="-150 -150 300 300" width="300" height="300">
         <circle r="138" className="ring-bg" />
         {sel != null && (
@@ -93,14 +114,16 @@ export default function EmoteWheel() {
       {EMOTES.map((e, i) => (
         <div
           key={e.type}
+          onClick={wheel.tap ? () => pick(i) : undefined}
           className={`emote-wheel-item ${sel === i ? 'active' : ''}`}
           style={{ transform: `translate(-50%, -50%) translate(${Math.sin(angleOf(i)) * RADIUS}px, ${-Math.cos(angleOf(i)) * RADIUS}px)` }}
         >
           {e.icon}
         </div>
       ))}
-      <div className="emote-wheel-label">{sel != null ? EMOTES[sel].label : 'Wischen …'}</div>
+      <div className="emote-wheel-label">{sel != null ? EMOTES[sel].label : wheel.tap ? 'Antippen …' : 'Wischen …'}</div>
     </div>
+    </>
   );
 }
 

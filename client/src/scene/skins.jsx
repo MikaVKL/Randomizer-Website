@@ -51,6 +51,7 @@ export const SKINS = [
     model: '/models/banane.glb',
     ownMaterials: true, // Farben und Texturen aus der Modelldatei
     shift: [0, 0, 0.1], // dicker Bananenrücken: etwas nach vorne, weg von der Lehne
+    head: [1.7, 0.12], // Gesicht (Sonnenbrille) sitzt höher als bei den anderen: Ziel für den Facepalm
   },
   {
     id: 'arbeiter',

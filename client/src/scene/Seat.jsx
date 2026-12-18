@@ -361,6 +361,8 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
   const outfit = !!SKINS.find((s) => s.id === skinId)?.outfit;
   const fullSkin = skinId && !outfit;
   const modelSkin = !!modelOf(skinId); // Beine kommen aus der Modelldatei
+  // Wo der Kopf sitzt (Ziel für Facepalm und Blick); manche Modelle haben das Gesicht höher
+  const [headY, headZ] = SKINS.find((s) => s.id === skinId)?.head ?? [HEAD_Y, 0];
   const faceTexture = useFaceTexture(roomCode, player.id, fullSkin ? null : player.face);
   const photo = !!faceTexture;
   // Namensschilder liegen über dem 3D-Bild; beim Ansehen der eigenen Karte ausblenden.
@@ -625,8 +627,8 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
     const aiEnd = ai?.flick ? 2.1 : 1.6;
     const lean = aiT < aiEnd ? ss(aiT, 0, 0.35) * (1 - ss(aiT, aiEnd - 0.5, aiEnd)) : 0;
     body.current.rotation.x = lean * 0.25;
-    head.current.position.z = lean * 0.36;
-    head.current.position.y = HEAD_Y - lean * 0.05;
+    head.current.position.z = headZ + lean * 0.36;
+    head.current.position.y = headY - lean * 0.05;
 
     // Geste (Winken, Zeigen …): Hüllkurve rein/raus, Kopf macht mit
     const emo = player.kicked ? null : activeEmote(player.id, now);
@@ -950,7 +952,7 @@ export default function Seat({ player, angle, isHost, isMe, selfHolding = false,
           )}
         </group>
 
-        <group ref={head} position={[0, HEAD_Y, 0]}>
+        <group ref={head} position={[0, headY, headZ]}>
           {/* Beule nach dem Flaschenwurf */}
           <mesh ref={bump} position={[0.035, 0.15, 0.03]} visible={false} material={mats.bump}>
             <sphereGeometry args={[0.04, 12, 10]} />
