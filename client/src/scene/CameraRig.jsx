@@ -88,6 +88,8 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
     const onMove = (e) => {
       const t = target.current;
       if (e.pointerType === 'mouse') {
+        // Gesten-Rad offen (R gehalten): Blick bleibt eingefroren, die Maus wählt eine Geste
+        if (fx.emoteWheel) return;
         // Über Buttons und Panels bleibt der Blick stehen, damit man sie bedienen kann.
         if (e.target !== el) return;
         // Über einem Spielautomaten bleibt der Blick stehen, damit man ihn anklicken kann.
@@ -261,7 +263,8 @@ export default function CameraRig({ seatAngle, onLook, lookEnabled = true, holdi
       const watching = watchYaw != null;
       const goalYaw = falling ? 0 : watching ? watchYaw : focusing ? 0 : t.yaw;
       const goalPitch = falling ? LOOK_MAX_PITCH : watching ? watchPitch : focusing ? FOCUS_PITCH : t.pitch;
-      const follow = focusing || watching ? 3.5 : FOLLOW;
+      // nach dem Gesten-Rad gleitet der Blick sanft zurück zur Maus
+      const follow = focusing || watching ? 3.5 : now < (fx.lookGlideUntil ?? 0) ? 3 : FOLLOW;
       l.yaw = THREE.MathUtils.damp(l.yaw, goalYaw, follow, delta);
       l.pitch = THREE.MathUtils.damp(l.pitch, goalPitch, follow, delta);
       fx.myYaw = l.yaw; // für Gesten (Zeigen in Blickrichtung)

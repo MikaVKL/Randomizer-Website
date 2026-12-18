@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { EMOTES, sendEmote } from '../emotes.js';
+import EmoteWheel from './EmoteWheel.jsx';
 import { socket, emitWithAck } from '../socket.js';
 import DeckEditor from './DeckEditor.jsx';
 import { numberedPlayers } from './Console.jsx';
@@ -284,7 +285,12 @@ export default function Hud({ room, playerId, hasCard, cardReady, held, flippedO
       </div>
       </div>
 
-      {!room.players.find((p) => p.id === playerId)?.kicked && <EmoteBar />}
+      {!room.players.find((p) => p.id === playerId)?.kicked && (
+        <>
+          <EmoteBar />
+          <EmoteWheel />
+        </>
+      )}
 
       <div className="hud-bottom">
         <div className={`panel controls ${pokerMode ? 'poker-wide' : ''}`}>
@@ -584,10 +590,13 @@ const PACK_COLORS = [
 ];
 
 /** Regler je möglicher Impostor-Anzahl (zwischen min und max); zeigt die Chance in Prozent. */
-/** Gesten-Leiste links: Klick oder Tasten 1–7 */
+/** Gesten-Leiste links (Klick oder Tasten 1–7); am PC vor allem das Rad mit R */
 function EmoteBar() {
   return (
     <div className="emote-bar" aria-label="Gesten">
+      <div className="emote-hint" title="R gedrückt halten, Maus in eine Richtung bewegen, loslassen">
+        <kbd>R</kbd> halten
+      </div>
       {EMOTES.map((e, i) => (
         <button key={e.type} className="emote-btn" title={`${e.label} (Taste ${i + 1})`} onClick={() => sendEmote(e.type)}>
           <span>{e.icon}</span>

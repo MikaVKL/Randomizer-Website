@@ -169,7 +169,8 @@ Alles liegt nur im Arbeitsspeicher und ist nach dem Beenden weg.
 
 ## Gesten und Raumklang
 
-- Links am Rand gibt es eine Gesten-Leiste (oder Tasten **1–7**): 👋 Winken, 👉 Zeigen (in deine Blickrichtung), 👍 Daumen hoch, 🤦 Facepalm, 🤷 Schulterzucken, 👊 auf den Tisch hauen, 👏 Klatschen. Deine Figur macht die Geste bei allen anderen, darüber erscheint kurz das Emoji.
+- Am PC: **R gedrückt halten** öffnet ein Gesten-Rad. Der Blick bleibt so lange stehen; die Maus in eine Richtung bewegen und R loslassen = Geste. Ohne Wischen loslassen = keine Geste.
+- Außerdem gibt es links am Rand eine Gesten-Leiste (auch fürs Handy) und die Tasten **1–7**: 👋 Winken, 👉 Zeigen (in deine Blickrichtung), 👍 Daumen hoch, 🤦 Facepalm, 🤷 Schulterzucken, 👊 auf den Tisch hauen, 👏 Klatschen. Deine Figur macht die Geste bei allen anderen, darüber erscheint kurz das Emoji.
 - Geräusche sind räumlich: Checks, Chips, Erhöhen, Passen, Tischhauen und Klatschen kommen von dem Platz, an dem sie passieren. Mit Kopfhörern hört man, wer gerade dran war.
 - Im Hintergrund murmeln Gäste aus allen Ecken des Casinos; ab und zu klirren Gläser, dudelt ein Automat oder jubelt ein anderer Tisch.
 

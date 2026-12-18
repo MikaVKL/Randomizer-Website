@@ -445,3 +445,22 @@ body.brick-shake #root { animation: brick-shake 0.42s ease-out; }
 /* Sprechblase über dem Kopf bei einer Geste */
 .emote-bubble { font-size: 30px; line-height: 1; pointer-events: none; user-select: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6)); animation: emote-pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); }
 @keyframes emote-pop { from { transform: scale(0.2); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+/* Gesten-Rad (R gedrückt halten) */
+.emote-hint { font-size: 0.68rem; text-align: center; opacity: 0.75; line-height: 1.2; }
+.emote-hint kbd { font-family: inherit; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+/* Am PC ist das Rad der Hauptweg: Leiste schmal und dezent */
+@media (hover: hover) and (pointer: fine) {
+  .emote-bar { opacity: 0.55; transition: opacity 0.2s; }
+  .emote-bar:hover { opacity: 1; }
+}
+@media (hover: none), (pointer: coarse) { .emote-hint { display: none; } }
+.emote-wheel { position: fixed; width: 0; height: 0; z-index: 40; pointer-events: none; animation: wheel-in 0.14s ease-out; }
+@keyframes wheel-in { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: scale(1); } }
+.emote-wheel-ring { position: absolute; left: -150px; top: -150px; }
+.emote-wheel-ring .ring-bg { fill: rgba(12, 9, 6, 0.72); stroke: rgba(255, 210, 140, 0.35); stroke-width: 2; }
+.emote-wheel-ring .ring-sel { fill: rgba(230, 170, 70, 0.45); stroke: rgba(255, 215, 150, 0.9); stroke-width: 2; }
+.emote-wheel-ring .ring-hole { fill: rgba(0, 0, 0, 0.55); stroke: rgba(255, 210, 140, 0.25); }
+.emote-wheel-item { position: absolute; left: 0; top: 0; font-size: 30px; line-height: 1; transition: font-size 0.1s; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
+.emote-wheel-item.active { font-size: 42px; }
+.emote-wheel-label { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); width: 86px; text-align: center; font-size: 0.72rem; line-height: 1.15; color: #f3e2c4; }
